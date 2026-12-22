@@ -201,7 +201,7 @@ function viewReports() {
   <div class="grid2 mt"><div class="card"><div class="sub" style="font-size:12px;margin:0">פנייה ← שיחת מכירה</div><div style="font-size:26px;font-weight:800">${reply}%</div></div><div class="card"><div class="sub" style="font-size:12px;margin:0">הכנסות</div><div style="font-size:26px;font-weight:800;color:var(--acc)">${income.toLocaleString('he-IL')} ₪</div></div></div>
   <div class="card mt"><div style="font-weight:600;font-size:14px">שיחות מכירה לפי נישה</div>${niche}</div>
   <div class="grid2 mt">${ppl}</div>
-  <p class="empty" style="margin-top:28px;font-size:13px">מחובר כ${esc(S.me.name)} · <a href="#" id="logout">יציאה</a></p>`;
+  <p class="empty" style="margin-top:28px;font-size:13px">מחובר כ${esc(S.me.name)} · גרסה ${VERSION} · <a href="#" id="logout">יציאה</a></p>`;
 }
 
 /* ---------- lead sheet ---------- */
@@ -386,4 +386,8 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+const VERSION = 7;
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
+  let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
+}
