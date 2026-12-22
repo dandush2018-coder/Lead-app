@@ -199,9 +199,7 @@ function viewHome() {
     <div class="between" style="font-size:14px;font-weight:600"><span>מי מוביל השבוע</span><span style="color:var(--acc)">${esc(lead)}</span></div>
     <div class="race"><span>${esc(nm(n))}</span><div class="bar"><i style="width:${me / max * 100}%"></i></div><b>${me}</b></div>
     <div class="race"><span>${esc(nm(other))}</span><div class="bar"><i style="width:${them / max * 100}%;background:#6a6a70"></i></div><b>${them}</b></div>
-  </div>
-  <div class="between mt2"><h2>הליד הבא</h2><a href="#" data-tab-go="board" style="font-size:14px;font-weight:600">כל הלידים</a></div>
-  ${next ? leadCard(next) : '<p class="empty">אין לידים בתור לשיחה ✨</p>'}`;
+  </div>`;
 }
 
 function viewBoard() {
@@ -456,7 +454,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 13;
+const VERSION = 14;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
