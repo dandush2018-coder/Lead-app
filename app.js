@@ -1,0 +1,329 @@
+'use strict';
+/* הלידים הפלצנים – אפליקציית לידים לדניאל ושליו */
+const SUPA_URL = 'https://wkomnfjhznzsnldynuzd.supabase.co';
+const SUPA_KEY = 'sb_publishable_58D5ltNJwxqJXBv5_e7IyA_QvSwe6z6';
+const sb = supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+
+const GOALS = { msg: 80, call: 30 };
+const NICHE = { org: 'מארגנות בתים', dog: 'מאלפי כלבים', clean: 'ניקיון אחרי שיפוץ' };
+const STAGES = [
+  ['new', 'חדש'], ['contacted', 'פניתי'], ['called', 'התקשרתי'], ['talk', 'שיחה מלאה'],
+  ['sales', 'שיחת מכירה'], ['won', 'סגרתי'], ['lost', 'לא רלוונטי']
+];
+const STAGE_NAME = Object.fromEntries(STAGES);
+const TPL = {
+  org: 'היי {שם}, מה קורה?\nאני {אני}, אני עושה פרסום באינסטגרם ובפייסבוק לעסקים, ועכשיו התחלתי לעבוד גם עם עסקים של סידור וארגון בתים.\nיש לי רעיון איך להביא לך יותר פניות למעברי דירה וסידור בתים. בא לך שנקבע שיחה קצרה השבוע, מתי שנוח לך, ואסביר לך?',
+  dog: 'היי {שם}, מה קורה?\nאני {אני}, אני עושה פרסום באינסטגרם ובפייסבוק לעסקים, ועכשיו התחלתי לעבוד גם עם מאלפי כלבים.\nיש לי רעיון איך להביא לך יותר פניות מבעלי גורים וכלבים עם בעיות התנהגות. בא לך שנקבע שיחה קצרה השבוע, מתי שנוח לך, ואסביר לך?',
+  clean: 'היי {שם}, מה קורה?\nאני {אני}, אני עושה פרסום באינסטגרם ובפייסבוק לעסקים, ועכשיו התחלתי לעבוד גם עם חברות ניקיון.\nיש לי רעיון איך להביא לך יותר עבודות של ניקיון אחרי שיפוץ וניקיון יסודי. בא לך שנקבע שיחה קצרה השבוע, מתי שנוח לך, ואסביר לך?'
+};
+
+const S = { me: null, leads: [], events: [], tab: 'home', stage: 'new', mineOnly: true, range: 'week', loaded: false };
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const digits = p => String(p || '').replace(/\D/g, '');
+const intl = p => { let d = digits(p); if (d.startsWith('0')) d = '972' + d.slice(1); return d; };
+const ICON = {
+  phone: '<svg class="ico" viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>',
+  ig: '<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/></svg>',
+  web: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>',
+  wa: '<svg class="ico" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>'
+};
+
+/* ---------- dates (Israel) ---------- */
+const ilDay = d => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+const today = () => ilDay(Date.now());
+const daysAgo = n => ilDay(Date.now() - n * 864e5);
+function weekStart() { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jerusalem' })); d.setDate(d.getDate() - d.getDay()); return ilDay(d.getTime() + 0); }
+const hebDate = () => new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jerusalem' });
+function greet() { const h = +new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'Asia/Jerusalem' }); return h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : h < 21 ? 'ערב טוב' : 'לילה טוב'; }
+function ago(ts) { if (!ts) return ''; const d = ilDay(ts); if (d === today()) return 'היום'; if (d === daysAgo(1)) return 'אתמול'; const n = Math.round((new Date(today()) - new Date(d)) / 864e5); return `לפני ${n} ימים`; }
+
+/* ---------- data ---------- */
+async function loadAll() {
+  const [l, e] = await Promise.all([
+    sb.from('leads').select('*').order('created_at', { ascending: true }).limit(5000),
+    sb.from('events').select('*').gte('day', daysAgo(40)).limit(20000)
+  ]);
+  if (l.error) return toast('שגיאה בטעינה: ' + l.error.message);
+  S.leads = l.data; S.events = e.data || []; S.loaded = true; render();
+}
+let reloadT;
+function liveReload() { clearTimeout(reloadT); reloadT = setTimeout(loadAll, 400); }
+function subscribe() {
+  sb.channel('all').on('postgres_changes', { event: '*', schema: 'public', table: 'leads' }, liveReload)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'events' }, liveReload).subscribe();
+}
+const byId = id => S.leads.find(l => l.id === id);
+const myName = () => S.me.role === 'sender' ? 'דניאל' : S.me.name;
+
+async function logEvent(lead, kind, result) {
+  const { data, error } = await sb.from('events').insert({ lead_id: lead.id, kind, result, by_user: S.me.name, for_owner: lead.owner }).select('id').single();
+  if (error) throw error;
+  return data.id;
+}
+async function updateLead(id, patch) { const { error } = await sb.from('leads').update(patch).eq('id', id); if (error) throw error; }
+/* change a lead + log an event, with undo */
+async function act(lead, patch, kind, result, label) {
+  const prev = {}; for (const k in patch) prev[k] = lead[k] ?? null;
+  Object.assign(lead, patch); render();
+  try {
+    await updateLead(lead.id, patch);
+    const evId = kind ? await logEvent(lead, kind, result) : null;
+    if (kind) S.events.push({ id: evId, lead_id: lead.id, kind, result, by_user: S.me.name, for_owner: lead.owner, day: today(), at: new Date().toISOString() });
+    render();
+    toast(`✓ ${label}`, async () => {
+      Object.assign(lead, prev); S.events = S.events.filter(x => x.id !== evId); render();
+      await updateLead(lead.id, prev); if (evId) await sb.from('events').delete().eq('id', evId);
+    });
+  } catch (err) { Object.assign(lead, prev); render(); toast('לא נשמר: ' + err.message); }
+}
+
+/* ---------- counts ---------- */
+function counts(name, from, to = today()) {
+  const ev = S.events.filter(e => e.day >= from && e.day <= to);
+  return {
+    msg: ev.filter(e => e.kind === 'msg' && e.result === 'sent' && e.for_owner === name).length,
+    call: ev.filter(e => e.kind === 'call' && e.by_user === name).length,
+    talk: ev.filter(e => e.kind === 'call' && e.result === 'talk' && e.by_user === name).length,
+    sales: ev.filter(e => (e.result === 'booked' || e.result === 'sales') && e.for_owner === name).length,
+    won: ev.filter(e => e.result === 'won' && e.for_owner === name).length
+  };
+}
+const points = c => c.msg + c.call + c.talk * 3 + c.sales * 5 + c.won * 10;
+function streak(name) {
+  let n = 0; for (let i = 0; i < 60; i++) { const d = daysAgo(i); const has = S.events.some(e => e.day === d && (e.by_user === name || e.for_owner === name)); if (has) n++; else if (i > 0) break; } return n;
+}
+function callQueue(name) {
+  const t = today();
+  const q = S.leads.filter(l => l.owner === name && ['new', 'contacted', 'called'].includes(l.stage));
+  const rank = l => (l.stage === 'contacted' && l.last_msg_at && ilDay(l.last_msg_at) < t ? 0 : l.stage === 'new' ? 1 : 2) + (l.last_call_at && ilDay(l.last_call_at) === t ? 5 : 0);
+  return q.sort((a, b) => rank(a) - rank(b) || (a.attempts || 0) - (b.attempts || 0));
+}
+function msgQueue(name) { return S.leads.filter(l => l.owner === name && l.stage === 'new' && !l.no_whatsapp); }
+
+/* ---------- views ---------- */
+function render() {
+  if (!S.me) return;
+  const tabs = $('#tabs'); tabs.hidden = false;
+  const allowed = S.me.role === 'sender' ? ['msgs'] : ['home', 'board', 'msgs', 'reports'];
+  if (!allowed.includes(S.tab)) S.tab = allowed[0];
+  tabs.querySelectorAll('button').forEach(b => { b.hidden = !allowed.includes(b.dataset.tab); b.classList.toggle('on', b.dataset.tab === S.tab); });
+  if (!S.loaded) { $('#view').innerHTML = '<p class="empty">טוען…</p>'; return; }
+  const v = { home: viewHome, board: viewBoard, msgs: viewMsgs, reports: viewReports }[S.tab]();
+  $('#view').innerHTML = v;
+}
+
+function leadCard(l, big) {
+  return `<div class="card mt">
+    <button class="between" data-open="${l.id}" style="all:unset;display:flex;justify-content:space-between;width:100%;gap:8px;cursor:pointer">
+      <div style="display:flex;flex-direction:column;gap:2px;min-width:0"><b style="font-size:18px">${esc(l.first_name || l.biz)}</b><span class="sub" style="font-size:14px">${esc(l.first_name ? l.biz : '')}${l.city ? ' · ' + esc(l.city) : ''}</span></div>
+      <span class="pill line">${esc(STAGE_NAME[l.stage])}</span>
+    </button>
+    <div class="row mt">
+      <a class="btn primary" style="flex:1" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר</a>
+      <a class="btn" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener">וואטסאפ</a>
+      ${l.ig ? `<a class="btn icon" href="${esc(igUrl(l.ig))}" target="_blank" rel="noopener" aria-label="אינסטגרם">${ICON.ig}</a>` : ''}
+    </div></div>`;
+}
+function igUrl(v) { v = String(v || '').trim(); const h = v.replace(/^@/, '').replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, '').split(/[/?\s]/)[0]; return /^[\w.]{1,30}$/.test(h) ? 'https://www.instagram.com/' + h + '/' : ''; }
+function webUrl(v) { v = String(v || '').trim(); if (!v) return ''; if (!/^https?:\/\//i.test(v)) v = 'https://' + v; return /^https:\/\//i.test(v) || /^http:\/\//i.test(v) ? v : ''; }
+
+function viewHome() {
+  const n = S.me.name, c = counts(n, today()), y = counts(n, daysAgo(1), daysAgo(1));
+  const ws = weekStart(), me = points(counts(n, ws));
+  const other = n === 'דניאל' ? 'שליו' : 'דניאל', them = points(counts(other, ws));
+  const max = Math.max(me, them, 1), lead = me === them ? 'שוויון' : (me > them ? n : other) + ' +' + Math.abs(me - them);
+  const next = callQueue(n)[0]; const st = streak(n);
+  return `<div class="between"><span class="date">${hebDate()}</span>${st > 1 ? `<span class="pill acc">רצף: ${st} ימים</span>` : ''}</div>
+  <h1>${greet()}, ${esc(n)}</h1>
+  <p class="sub">אתמול: ${y.msg} פניות, ${y.call} שיחות${y.sales ? `, ${y.sales} שיחות מכירה` : ''}.</p>
+  <div class="card mt2">
+    <div class="between" style="align-items:flex-end"><div><div class="sub" style="font-size:13px;margin:0">פניות היום</div><div class="big">${c.msg}</div></div><span class="sub" style="font-size:14px">יעד ${GOALS.msg} · אפשר לעבור</span></div>
+    <div class="bar mt"><i style="width:${Math.min(100, c.msg / GOALS.msg * 100)}%"></i></div>
+    <div class="grid3 mt">
+      <div class="mini"><div class="l">שיחות</div><div class="v">${c.call}<small>/${GOALS.call}</small></div></div>
+      <div class="mini"><div class="l">שיחות מלאות</div><div class="v">${c.talk}</div></div>
+      <div class="mini"><div class="l">שיחות מכירה</div><div class="v" style="color:var(--acc)">${c.sales}</div></div>
+    </div></div>
+  <div class="card mt stack">
+    <div class="between" style="font-size:14px;font-weight:600"><span>מי מוביל השבוע</span><span style="color:var(--acc)">${esc(lead)}</span></div>
+    <div class="race"><span>${esc(n)}</span><div class="bar"><i style="width:${me / max * 100}%"></i></div><b>${me}</b></div>
+    <div class="race"><span>${esc(other)}</span><div class="bar"><i style="width:${them / max * 100}%;background:#6a6a70"></i></div><b>${them}</b></div>
+  </div>
+  <div class="between mt2"><h2>הליד הבא</h2><a href="#" data-tab-go="board" style="font-size:14px;font-weight:600">כל הלידים</a></div>
+  ${next ? leadCard(next) : '<p class="empty">אין לידים בתור לשיחה ✨</p>'}`;
+}
+
+function viewBoard() {
+  const pool = S.mineOnly ? S.leads.filter(l => l.owner === S.me.name) : S.leads;
+  const chips = STAGES.map(([k, v]) => `<button class="chip ${S.stage === k ? 'on' : ''}" data-stage="${k}">${v} <small>${pool.filter(l => l.stage === k).length}</small></button>`).join('');
+  const list = pool.filter(l => l.stage === S.stage).sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || '')).slice(0, 150);
+  return `<div class="between"><h1>לוח</h1><div class="seg"><button class="${S.mineOnly ? 'on' : ''}" data-mine="1">שלי</button><button class="${S.mineOnly ? '' : 'on'}" data-mine="0">כולם</button></div></div>
+  <div class="chips mt2">${chips}</div>
+  <div class="list mt">${list.map(l => `<button class="leadrow" data-open="${l.id}"><span class="av">${esc((l.first_name || l.biz || '?').trim()[0])}</span><span class="lr-main"><b>${esc(l.first_name || l.biz)}</b><span>${esc(l.first_name ? l.biz : NICHE[l.niche] || '')}${l.city ? ' · ' + esc(l.city) : ''}</span></span><span class="lr-side">${S.mineOnly ? ago(l.updated_at) : esc(l.owner)}</span></button>`).join('') || '<p class="empty">אין כאן לידים</p>'}</div>`;
+}
+
+function fillTpl(l) { return (TPL[l.niche] || TPL.org).replace('{אני}', l.owner).replace('{שם}', (l.first_name || '').trim()).replace(/היי\s*,/, 'היי,'); }
+function viewMsgs() {
+  const owner = myName(), q = msgQueue(owner), c = counts(owner, today());
+  const top = q.slice(0, 30);
+  return `<div class="between"><h1>פניות</h1><span class="pill acc">${c.msg} היום</span></div>
+  <p class="sub">${S.me.role === 'sender' ? 'שולחים בשביל דניאל. ' : ''}${q.length} לידים מחכים להודעה ראשונה. לוחצים "שלח", שולחים בוואטסאפ, וחוזרים.</p>
+  <div class="list mt2">${top.map(l => `<div class="card"><div class="between"><div style="min-width:0"><b style="font-size:17px">${esc(l.first_name || l.biz)}</b><div class="sub" style="font-size:13px">${esc(l.first_name ? l.biz : '')}${l.city ? ' · ' + esc(l.city) : ''}</div></div><span class="pill line">${esc(NICHE[l.niche] || '')}</span></div>
+    <div class="row mt"><a class="btn primary" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח</a><button class="btn" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('') || '<p class="empty">אין לידים לשליחה. הוסיפו לידים למטה 👇</p>'}</div>
+  ${S.me.role !== 'sender' ? `<details class="card mt2"><summary style="font-weight:700;cursor:pointer">➕ הוספת לידים (הדבקת רשימה)</summary>
+    <p class="sub" style="font-size:13px">כל ליד בשורה: שם העסק, עיר, טלפון, אינסטגרם (אם יש). כפולים מדלגים לבד.</p>
+    <select id="addNiche" class="mt">${Object.entries(NICHE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+    <textarea id="addText" class="mt" rows="5" placeholder="אילוף בכיף, חולון, 050-1234567, @ilufbekef"></textarea>
+    <button class="btn primary full mt" data-add="1">הוסף לרשימה שלי</button></details>` : ''}`;
+}
+
+function viewReports() {
+  const from = S.range === 'week' ? weekStart() : daysAgo(29);
+  const ev = S.events.filter(e => e.day >= from);
+  const sum = { msg: 0, call: 0, talk: 0, sales: 0, won: 0 };
+  for (const n of ['דניאל', 'שליו']) { const c = counts(n, from); for (const k in sum) sum[k] += c[k]; }
+  const max = Math.max(sum.msg, sum.call, 1);
+  const row = (lab, v) => `<div class="race"><span>${lab}</span><div class="bar"><i style="width:${Math.max(v ? 2 : 0, v / max * 100)}%"></i></div><b>${v}</b></div>`;
+  const reply = sum.msg ? (sum.sales / sum.msg * 100).toFixed(1) : '0';
+  const income = S.leads.filter(l => l.stage === 'won' && l.deal_amount && ilDay(l.updated_at) >= from).reduce((a, l) => a + +l.deal_amount, 0);
+  const niche = Object.entries(NICHE).map(([k, v]) => { const n = ev.filter(e => (e.result === 'booked' || e.result === 'sales') && byId(e.lead_id)?.niche === k).length; return `<div class="kv"><span>${v}</span><b>${n}</b></div>`; }).join('');
+  const ppl = ['דניאל', 'שליו'].map(n => { const c = counts(n, from); return `<div class="card"><b>${n}</b><div class="kv"><span>פניות</span><b>${c.msg}</b></div><div class="kv"><span>שיחות</span><b>${c.call}</b></div><div class="kv"><span>שיחות מלאות</span><b>${c.talk}</b></div><div class="kv"><span>שיחות מכירה</span><b>${c.sales}</b></div><div class="kv"><span>סגירות</span><b>${c.won}</b></div></div>`; }).join('');
+  return `<div class="between"><h1>דוחות</h1><div class="seg"><button class="${S.range === 'week' ? 'on' : ''}" data-range="week">שבוע</button><button class="${S.range === 'month' ? 'on' : ''}" data-range="month">חודש</button></div></div>
+  <div class="card mt2"><div style="font-weight:600;font-size:14px;margin-bottom:14px">הדרך ללקוח – ${S.range === 'week' ? 'השבוע' : '30 יום'}</div>
+  <div class="funnel">${row('פניות', sum.msg)}${row('שיחות', sum.call)}${row('שיחות מלאות', sum.talk)}${row('שיחות מכירה', sum.sales)}${row('סגרנו', sum.won)}</div></div>
+  <div class="grid2 mt"><div class="card"><div class="sub" style="font-size:12px;margin:0">פנייה ← שיחת מכירה</div><div style="font-size:26px;font-weight:800">${reply}%</div></div><div class="card"><div class="sub" style="font-size:12px;margin:0">הכנסות</div><div style="font-size:26px;font-weight:800;color:var(--acc)">${income.toLocaleString('he-IL')} ₪</div></div></div>
+  <div class="card mt"><div style="font-weight:600;font-size:14px">שיחות מכירה לפי נישה</div>${niche}</div>
+  <div class="grid2 mt">${ppl}</div>`;
+}
+
+/* ---------- lead sheet ---------- */
+function openLead(id) {
+  const l = byId(id); if (!l) return;
+  const links = [l.ig && igUrl(l.ig) ? `<a class="btn" href="${esc(igUrl(l.ig))}" target="_blank" rel="noopener">${ICON.ig}אינסטגרם</a>` : '', l.site && webUrl(l.site) ? `<a class="btn" href="${esc(webUrl(l.site))}" target="_blank" rel="noopener">${ICON.web}אתר</a>` : '',
+    `<a class="btn" href="https://www.google.com/search?q=${encodeURIComponent(l.biz + ' ' + (l.city || ''))}" target="_blank" rel="noopener">${ICON.web}גוגל</a>`].join('');
+  sheet(`<span class="date">${esc(NICHE[l.niche] || '')}${l.city ? ' · ' + esc(l.city) : ''}</span>
+  <h1>${esc(l.first_name || l.biz)}</h1><div style="color:var(--soft)">${esc(l.first_name ? l.biz : '')}</div>
+  ${l.first_name ? '' : `<div class="row mt"><input type="text" id="fname" placeholder="שם פרטי של בעל העסק"><button class="btn" data-fname="${l.id}">שמור</button></div>`}
+  <div class="row mt" style="flex-wrap:wrap">${links}</div>
+  <a class="btn primary lg full mt" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר · <span dir="ltr">${esc(l.phone)}</span></a>
+  <div class="row mt"><a class="btn" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">שלח פנייה</a><a class="btn" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener">צ'אט בוואטסאפ</a></div>
+  ${l.stage === 'contacted' ? `<button class="btn full mt" style="border-color:var(--acc);color:var(--acc)" data-booked="${l.id}">ענה להודעה – נקבעה שיחת מכירה</button>` : ''}
+  <div class="field mt2"><label>שלב</label><div class="chips" style="flex-wrap:wrap;margin:0;padding:0">${STAGES.map(([k, v]) => `<button class="chip ${l.stage === k ? 'on' : ''}" data-setstage="${k}" data-id="${l.id}">${v}</button>`).join('')}</div></div>
+  ${l.stage === 'won' ? `<div class="field mt"><label for="deal">סכום העסקה (₪)</label><input type="number" id="deal" inputmode="numeric" value="${esc(l.deal_amount ?? '')}" data-deal="${l.id}"></div>` : ''}
+  <div class="field mt"><label for="note">הערה</label><textarea id="note" data-note="${l.id}" placeholder="למשל: עובד לבד, רוב הלקוחות מהמלצות">${esc(l.note || '')}</textarea></div>
+  <div class="card mt" style="padding:4px 14px"><div class="kv"><span>אחראי</span><b>${esc(l.owner)}</b></div><div class="kv"><span>ניסיונות חיוג</span><b>${l.attempts || 0}</b></div><div class="kv"><span>טלפון</span><b dir="ltr">${esc(l.phone)}</b></div></div>`);
+}
+
+function afterCall(id) {
+  const l = byId(id); if (!l) return;
+  sheet(`<h2 style="font-size:22px;font-weight:800">איך הייתה השיחה עם ${esc(l.first_name || l.biz)}?</h2>
+  <p class="sub" style="font-size:14px;margin-bottom:10px">לחיצה אחת – וממשיכים לליד הבא.</p>
+  <div class="stack">
+    <button class="btn primary lg" data-res="talk" data-id="${id}">שיחה מלאה – התקדמנו</button>
+    <button class="btn lg" data-res="noans" data-id="${id}">לא ענה</button>
+    <button class="btn lg" data-res="callback" data-id="${id}">ביקש שאחזור אליו</button>
+    <button class="btn lg danger" data-res="no" data-id="${id}">לא רלוונטי</button>
+    <button class="btn" style="border:0;color:var(--mute)" data-close="1">עוד לא התקשרתי – סגור</button>
+  </div>`);
+}
+
+function sheet(html) { const w = $('#sheet'); w.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>${html}</div>`; w.hidden = false; }
+function closeSheet() { $('#sheet').hidden = true; $('#sheet').innerHTML = ''; }
+let toastT;
+function toast(msg, undo) {
+  const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button>בטל</button>' : ''}`; t.hidden = false;
+  if (undo) t.querySelector('button').onclick = () => { t.hidden = true; undo(); };
+  clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, undo ? 6000 : 3500);
+}
+function celebrate() { const d = document.createElement('div'); d.className = 'confetti'; d.innerHTML = '<div>🎉</div>'; document.body.appendChild(d); setTimeout(() => d.remove(), 1000); }
+
+/* ---------- actions ---------- */
+const RES = {
+  talk: { stage: 'talk', label: 'שיחה מלאה' }, noans: { stage: 'called', label: 'לא ענה' },
+  callback: { stage: 'called', label: 'יחזור אליו' }, no: { stage: 'lost', label: 'לא רלוונטי' }
+};
+let pendingCall = null;
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-tab],[data-tab-go],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add]');
+  if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
+  const d = t.dataset;
+  if (d.tab || d.tabGo) { e.preventDefault(); S.tab = d.tab || d.tabGo; scrollTo(0, 0); render(); return; }
+  if (d.stage) { S.stage = d.stage; render(); return; }
+  if (d.mine) { S.mineOnly = d.mine === '1'; render(); return; }
+  if (d.range) { S.range = d.range; render(); return; }
+  if (d.open) { openLead(d.open); return; }
+  if (d.call) { pendingCall = { id: d.call, at: Date.now() }; try { localStorage.setItem('pendingCall', JSON.stringify(pendingCall)); } catch (_) {} closeSheet(); return; }
+  if (d.sent) { const l = byId(d.sent); if (l && l.stage === 'new') setTimeout(() => act(l, { stage: 'contacted', last_msg_at: new Date().toISOString() }, 'msg', 'sent', 'נשלחה פנייה ל' + (l.first_name || l.biz)), 300); closeSheet(); return; }
+  if (d.nowa) { const l = byId(d.nowa); act(l, { no_whatsapp: true }, null, null, 'סומן: אין וואטסאפ'); return; }
+  if (d.close) { closeSheet(); return; }
+  if (d.res) {
+    const l = byId(d.id), r = RES[d.res]; closeSheet();
+    await act(l, { stage: r.stage, attempts: (l.attempts || 0) + 1, last_call_at: new Date().toISOString() }, 'call', d.res, r.label);
+    if (d.res === 'talk') celebrate(); return;
+  }
+  if (d.booked) { const l = byId(d.booked); closeSheet(); await act(l, { stage: 'sales' }, 'msg', 'booked', 'נקבעה שיחת מכירה'); celebrate(); return; }
+  if (d.setstage) {
+    const l = byId(d.id), s = d.setstage; if (l.stage === s) return;
+    const res = s === 'won' ? 'won' : s === 'sales' ? 'sales' : s === 'lost' ? 'lost' : null;
+    await act(l, { stage: s }, res ? 'stage' : null, res, 'עבר ל' + STAGE_NAME[s]);
+    if (s === 'won' || s === 'sales') celebrate();
+    openLead(l.id); return;
+  }
+  if (d.fname) { const v = $('#fname').value.trim(); if (!v) return; const l = byId(d.fname); await act(l, { first_name: v }, null, null, 'השם נשמר'); openLead(l.id); return; }
+  if (d.add) { addLeads(); return; }
+});
+document.addEventListener('change', async e => {
+  const el = e.target;
+  if (el.dataset.note) { const l = byId(el.dataset.note); if ((l.note || '') !== el.value) { l.note = el.value; await updateLead(l.id, { note: el.value }).catch(err => toast('לא נשמר: ' + err.message)); toast('✓ ההערה נשמרה'); } }
+  if (el.dataset.deal) { const l = byId(el.dataset.deal); const v = el.value === '' ? null : +el.value; l.deal_amount = v; await updateLead(l.id, { deal_amount: v }).catch(err => toast('לא נשמר: ' + err.message)); toast('✓ הסכום נשמר'); }
+});
+/* after returning from the phone app: ask what happened */
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  let p = pendingCall; if (!p) { try { p = JSON.parse(localStorage.getItem('pendingCall') || 'null'); } catch (_) {} }
+  if (p && Date.now() - p.at > 2500 && Date.now() - p.at < 3 * 3600e3) { pendingCall = null; try { localStorage.removeItem('pendingCall'); } catch (_) {} afterCall(p.id); }
+});
+
+async function addLeads() {
+  const niche = $('#addNiche').value, rows = $('#addText').value.split(/\n+/).map(x => x.trim()).filter(Boolean).slice(0, 300);
+  const have = new Set(S.leads.map(l => digits(l.phone).slice(-9)));
+  const out = []; let dup = 0, bad = 0;
+  for (const r of rows) {
+    const parts = r.split(/\s*[,|\t;]\s*/).map(x => x.trim()).filter(Boolean);
+    const pi = parts.findIndex(p => { const n = digits(p).length; return n >= 9 && n <= 12 && !/instagram|@/i.test(p); });
+    if (pi < 0) { bad++; continue; }
+    let d = digits(parts[pi]); if (d.startsWith('972')) d = '0' + d.slice(3); if (!d.startsWith('0')) d = '0' + d;
+    if (have.has(d.slice(-9))) { dup++; continue; }
+    const ii = parts.findIndex((p, i) => i !== pi && /instagram\.com|^@/i.test(p));
+    const rest = parts.filter((_, i) => i !== pi && i !== ii);
+    const biz = (rest[0] || '').replace(/^(\d{1,3}[.)]\s*|[-•*]\s*)/, '').trim(); if (!biz) { bad++; continue; }
+    have.add(d.slice(-9));
+    out.push({ biz, city: rest[1] || null, phone: d.length === 10 ? d.slice(0, 3) + '-' + d.slice(3) : d.slice(0, 2) + '-' + d.slice(2), niche, owner: S.me.name, ig: ii >= 0 ? parts[ii] : null });
+  }
+  if (out.length) { const { error } = await sb.from('leads').insert(out); if (error) return toast('שגיאה: ' + error.message); $('#addText').value = ''; await loadAll(); }
+  toast(`נוספו ${out.length}${dup ? ` · ${dup} כבר היו` : ''}${bad ? ` · ${bad} שורות לא תקינות` : ''}`);
+}
+
+/* ---------- login ---------- */
+function viewLogin(msg = '') {
+  $('#tabs').hidden = true;
+  $('#view').innerHTML = `<div class="login"><div class="logo">ל</div><h1>הלידים הפלצנים</h1><p class="sub">של דניאל ושליו</p>
+  <div class="field"><label for="em">אימייל</label><input type="email" id="em" autocomplete="email" inputmode="email"></div>
+  <div class="field"><label for="pw">סיסמה</label><input type="password" id="pw" autocomplete="current-password"></div>
+  <button class="btn primary lg full" id="loginBtn">כניסה</button>
+  <button class="btn full" id="signupBtn">פעם ראשונה? הרשמה</button>
+  <p class="sub" id="lmsg" style="font-size:14px">${esc(msg)}</p></div>`;
+  $('#loginBtn').onclick = async () => { const { error } = await sb.auth.signInWithPassword({ email: $('#em').value.trim(), password: $('#pw').value }); if (error) $('#lmsg').textContent = error.message.includes('confirm') ? 'צריך קודם לאשר את המייל שקיבלת.' : 'אימייל או סיסמה לא נכונים.'; };
+  $('#signupBtn').onclick = async () => { const em = $('#em').value.trim(), pw = $('#pw').value; if (pw.length < 6) return $('#lmsg').textContent = 'סיסמה של לפחות 6 תווים.'; const { error } = await sb.auth.signUp({ email: em, password: pw, options: { emailRedirectTo: location.href.split('#')[0] } }); $('#lmsg').textContent = error ? error.message : 'נשלח אליך מייל אישור. לוחצים עליו, חוזרים לכאן ונכנסים.'; };
+}
+async function boot(session) {
+  if (!session) return viewLogin();
+  const { data, error } = await sb.from('members').select('*').ilike('email', session.user.email).maybeSingle();
+  if (error || !data) { viewLogin(`המייל ${session.user.email} עוד לא מורשה. תבקש מדניאל להוסיף אותו.`); await sb.auth.signOut(); return; }
+  S.me = data; S.tab = data.role === 'sender' ? 'msgs' : 'home'; render(); await loadAll(); subscribe();
+}
+let booted = false;
+sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; boot(session); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
+sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; boot(data.session); } });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
