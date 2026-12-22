@@ -44,7 +44,7 @@ async function loadAll() {
     sb.from('leads').select('*').order('created_at', { ascending: true }).limit(5000),
     sb.from('events').select('*').gte('day', daysAgo(40)).limit(20000)
   ]);
-  if (l.error) return toast('שגיאה בטעינה: ' + l.error.message);
+  if (l.error) { $('#view').innerHTML = `<p class="empty">שגיאה בטעינה: ${esc(l.error.message)}<br><br><button class="btn" onclick="location.reload()">נסה שוב</button></p>`; return; }
   S.leads = l.data; S.events = e.data || []; S.loaded = true; render();
 }
 let reloadT;
@@ -324,6 +324,7 @@ async function boot(session) {
   S.me = data; S.tab = data.role === 'sender' ? 'msgs' : 'home'; render(); await loadAll(); subscribe();
 }
 let booted = false;
-sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; boot(session); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
-sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; boot(data.session); } });
+// never call supabase inside the auth callback directly (it locks) – defer with setTimeout
+sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
+sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
