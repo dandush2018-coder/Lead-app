@@ -169,6 +169,13 @@ function reqBlock(owner, few) {
   if (open.length) return open.map(r => `<div class="card mt2 between"><div><b>🔍 מחפש ${r.amount} לידים · ${SHORT[r.niche]}</b><div class="sub">${r.status === 'working' ? 'החיפוש רץ עכשיו' : 'יגיעו תוך שעה בערך'}</div></div>${r.status === 'pending' ? `<button class="btn" data-rqcancel="${r.id}">ביטול</button>` : ''}</div>`).join('');
   return `<button class="btn ${few ? 'primary' : ''} lg full mt2" data-rqopen="1">🔍 עוד לידים</button>`;
 }
+/* who got a message today – tap to see the list */
+function sentToday(owner) {
+  const ids = [...new Set(S.events.filter(e => e.kind === 'msg' && e.result === 'sent' && e.for_owner === owner && e.day === today()).map(e => e.lead_id))];
+  if (!ids.length) return '';
+  const rows = S.showSent ? `<div class="list mt">${ids.map(byId).filter(Boolean).map(l => `<button class="leadrow" data-open="${l.id}"><span class="lr-main"><b>${title(l)}</b><span>${line2(l)}</span></span><span class="lr-side">✓</span></button>`).join('')}</div>` : '';
+  return `<button class="btn full mt2" data-showsent="1">✓ שלחת היום ל-${ids.length} · ${S.showSent ? 'הסתר' : 'הצג'}</button>${rows}`;
+}
 function viewMsgs() {
   const owner = viewName(), q = msgQueue(owner), c = counts(owner, today());
   const cards = q.slice(0, 30).map(l => `<div class="card lead">
@@ -176,6 +183,7 @@ function viewMsgs() {
       <div class="row mt"><a class="btn primary lg" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח</a><button class="btn lg" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('');
   return `${head('הודעות', c.msg, GOALS.msg, `${q.length} עסקים שעוד לא קיבלו הודעה`)}
   ${reqBlock(owner, q.length < 25)}
+  ${sentToday(owner)}
   <div class="list mt2">${cards || '<p class="empty">אין לידים לשליחה כרגע</p>'}</div>`;
 }
 
@@ -311,13 +319,14 @@ const RES = {
 };
 let pendingCall = null;
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-tab],[data-tab-go],[data-who],[data-niche],[data-rqopen],[data-rqn],[data-rqa],[data-rqsend],[data-rqcancel],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add]');
+  const t = e.target.closest('[data-tab],[data-tab-go],[data-who],[data-showsent],[data-niche],[data-rqopen],[data-rqn],[data-rqa],[data-rqsend],[data-rqcancel],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add]');
   if (e.target.id === 'logout') { e.preventDefault(); await sb.auth.signOut(); location.reload(); return; }
   if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
   const d = t.dataset;
   if (d.tab || d.tabGo) { e.preventDefault(); S.tab = d.tab || d.tabGo; scrollTo(0, 0); render(); return; }
   if (d.niche) { S.niche = d.niche; render(); return; }
   if (d.who) { S.who = d.who; render(); return; }
+  if (d.showsent) { S.showSent = !S.showSent; render(); return; }
   if (d.rqopen) { openRequest(); return; }
   if (d.rqn) { S.rq.niche = d.rqn; openRequest(); return; }
   if (d.rqa) { S.rq.amount = +d.rqa; openRequest(); return; }
@@ -426,7 +435,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 17;
+const VERSION = 18;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
