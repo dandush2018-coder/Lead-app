@@ -140,3 +140,5 @@ h2{font-size:19px}
 .sh-label{font-size:15px;color:var(--mute);margin:22px 0 10px}
 .tabs button{font-size:13px}
 .tabs svg{width:26px;height:26px}
+
+.hint{font-size:15px;color:var(--mute);margin:12px 2px 0}

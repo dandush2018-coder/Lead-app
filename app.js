@@ -79,6 +79,9 @@ function subscribe() {
 }
 const byId = id => S.leads.find(l => l.id === id);
 const myName = () => S.me.role === 'sender' ? 'דניאל' : S.me.name;
+const otherName = () => S.me.name === 'דניאל' ? 'שליו' : 'דניאל';
+const viewName = () => S.me.role === 'sender' ? 'דניאל' : (S.who === 'other' ? otherName() : S.me.name);
+const whoBar = () => S.me.role === 'sender' ? '' : `<div class="seg wide mt">${[['me', 'שלי'], ['other', 'של ' + nm(otherName())]].map(([k, v]) => `<button class="${(S.who || 'me') === k ? 'on' : ''}" data-who="${k}">${v}</button>`).join('')}</div>`;
 
 async function logEvent(lead, kind, result) {
   const { data, error } = await sb.from('events').insert({ lead_id: lead.id, kind, result, by_user: S.me.name, for_owner: lead.owner }).select('id').single();
@@ -156,22 +159,22 @@ function render() {
 function igUrl(v) { v = String(v || '').trim(); const h = v.replace(/^@/, '').replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, '').split(/[/?\s]/)[0]; return /^[\w.]{1,30}$/.test(h) ? 'https://www.instagram.com/' + h + '/' : ''; }
 const title = l => esc(l.first_name || l.biz);
 const line2 = l => [l.first_name ? l.biz : null, l.city, SHORT[l.niche]].filter(Boolean).map(esc).join(' · ');
-const head = (name, done, goal) => `<div class="head"><h1>${name}</h1><div class="count"><b>${done}</b><span>/${goal}</span></div></div>
-  <div class="bar"><i style="width:${Math.min(100, done / goal * 100)}%"></i></div>`;
+const head = (name, done, goal, sub) => `<div class="head"><h1>${name}</h1><div class="count"><b>${done}</b><span>/${goal}</span></div></div>
+  <div class="bar"><i style="width:${Math.min(100, done / goal * 100)}%"></i></div>${whoBar()}<p class="hint">${sub}</p>`;
 
 function fillTpl(l) { return (TPL[l.niche] || TPL.org).replace('{אני}', nm(l.owner)).replace('{שם}', (l.first_name || '').trim()).replace(/היי\s*,/, 'היי,'); }
 function reqBlock(owner, few) {
-  if (S.me.role === 'sender') return '';
+  if (S.me.role === 'sender' || owner !== S.me.name) return '';
   const open = (S.reqs || []).filter(r => r.owner === owner && (r.status === 'pending' || r.status === 'working'));
   if (open.length) return open.map(r => `<div class="card mt2 between"><div><b>🔍 מחפש ${r.amount} לידים · ${SHORT[r.niche]}</b><div class="sub">${r.status === 'working' ? 'החיפוש רץ עכשיו' : 'יגיעו תוך שעה בערך'}</div></div>${r.status === 'pending' ? `<button class="btn" data-rqcancel="${r.id}">ביטול</button>` : ''}</div>`).join('');
   return `<button class="btn ${few ? 'primary' : ''} lg full mt2" data-rqopen="1">🔍 עוד לידים</button>`;
 }
 function viewMsgs() {
-  const owner = myName(), q = msgQueue(owner), c = counts(owner, today());
+  const owner = viewName(), q = msgQueue(owner), c = counts(owner, today());
   const cards = q.slice(0, 30).map(l => `<div class="card lead">
       <div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div>${l.note ? `<div class="ln">${esc(l.note)}</div>` : ''}
       <div class="row mt"><a class="btn primary lg" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח</a><button class="btn lg" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('');
-  return `${head('הודעות', c.msg, GOALS.msg)}
+  return `${head('הודעות', c.msg, GOALS.msg, `${q.length} עסקים שעוד לא קיבלו הודעה`)}
   ${q.length < 25 ? reqBlock(owner, true) : ''}
   <div class="list mt2">${cards || '<p class="empty">אין לידים לשליחה כרגע</p>'}</div>
   ${q.length >= 25 ? reqBlock(owner, false) : ''}`;
@@ -192,8 +195,8 @@ function searchRows() {
   return hits.map(l => `<button class="leadrow" data-open="${l.id}"><span class="lr-main"><b>${title(l)}</b><span>${line2(l)}</span></span><span class="lr-side">${esc(STAGE_NAME[l.stage])}</span></button>`).join('') || '<p class="empty">לא נמצא</p>';
 }
 function viewCalls() {
-  const n = S.me.name, c = counts(n, today()), q = callQueue(n).filter(l => l.stage !== 'new' || l.no_whatsapp || !msgQueue(n).length);
-  return `${head('שיחות', c.call, GOALS.call)}
+  const n = viewName(), c = counts(n, today()), q = callQueue(n).filter(l => l.stage !== 'new' || l.no_whatsapp || !msgQueue(n).length);
+  return `${head('שיחות', c.call, GOALS.call, `${q.length} עסקים להתקשר אליהם – קיבלו הודעה ולא ענו, או שאין להם וואטסאפ`)}
   <input type="search" id="q" class="mt2 search" placeholder="🔎 מישהו ענה? חפש לפי שם או טלפון" value="${esc(S.q || '')}" autocomplete="off">
   <div id="res" class="list mt">${searchRows()}</div>
   <div id="queue" class="list mt" ${S.q ? 'hidden' : ''}>${callCards(q.slice(0, 30)) || '<p class="empty">אין למי להתקשר כרגע ✨</p>'}</div>`;
@@ -309,12 +312,13 @@ const RES = {
 };
 let pendingCall = null;
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-tab],[data-tab-go],[data-niche],[data-rqopen],[data-rqn],[data-rqa],[data-rqsend],[data-rqcancel],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add]');
+  const t = e.target.closest('[data-tab],[data-tab-go],[data-who],[data-niche],[data-rqopen],[data-rqn],[data-rqa],[data-rqsend],[data-rqcancel],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add]');
   if (e.target.id === 'logout') { e.preventDefault(); await sb.auth.signOut(); location.reload(); return; }
   if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
   const d = t.dataset;
   if (d.tab || d.tabGo) { e.preventDefault(); S.tab = d.tab || d.tabGo; scrollTo(0, 0); render(); return; }
   if (d.niche) { S.niche = d.niche; render(); return; }
+  if (d.who) { S.who = d.who; render(); return; }
   if (d.rqopen) { openRequest(); return; }
   if (d.rqn) { S.rq.niche = d.rqn; openRequest(); return; }
   if (d.rqa) { S.rq.amount = +d.rqa; openRequest(); return; }
@@ -423,7 +427,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 15;
+const VERSION = 16;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
