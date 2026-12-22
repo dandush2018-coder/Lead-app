@@ -17,7 +17,7 @@ const TPL = {
   clean: 'היי {שם}, מה קורה?\nאני {אני}, אני עושה פרסום באינסטגרם ובפייסבוק לעסקים, ועכשיו התחלתי לעבוד גם עם חברות ניקיון.\nיש לי רעיון איך להביא לך יותר עבודות של ניקיון אחרי שיפוץ וניקיון יסודי. בא לך שנקבע שיחה קצרה השבוע, מתי שנוח לך, ואסביר לך?'
 };
 
-const S = { me: null, leads: [], events: [], tab: 'home', stage: 'new', mineOnly: true, range: 'week', loaded: false };
+const S = { me: null, leads: [], events: [], tab: 'home', stage: 'new', mineOnly: true, range: 'week', loaded: false, niche: 'all' };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const digits = p => String(p || '').replace(/\D/g, '');
@@ -102,6 +102,15 @@ function callQueue(name) {
 }
 function msgQueue(name) { return S.leads.filter(l => l.owner === name && l.stage === 'new' && !l.no_whatsapp); }
 
+/* niche filter – only shows when there is more than one niche in the list */
+function nicheBar(pool) {
+  const have = Object.keys(NICHE).filter(k => pool.some(l => l.niche === k));
+  if (have.length < 2) { S.niche = 'all'; return ''; }
+  if (S.niche !== 'all' && !have.includes(S.niche)) S.niche = 'all';
+  const short = { org: 'מארגנות', dog: 'כלבים', clean: 'ניקיון' };
+  return `<div class="seg wide mt">${[['all', 'הכל'], ...have.map(k => [k, short[k]])].map(([k, v]) => `<button class="${S.niche === k ? 'on' : ''}" data-niche="${k}">${v}</button>`).join('')}</div>`;
+}
+const byNiche = list => S.niche === 'all' ? list : list.filter(l => l.niche === S.niche);
 /* ---------- views ---------- */
 function render() {
   if (!S.me) return;
@@ -161,25 +170,26 @@ function viewHome() {
 }
 
 function viewBoard() {
-  const pool = S.mineOnly ? S.leads.filter(l => l.owner === S.me.name) : S.leads;
+  const base = S.mineOnly ? S.leads.filter(l => l.owner === S.me.name) : S.leads;
+  const bar = nicheBar(base), pool = byNiche(base);
   const chips = STAGES.map(([k, v]) => `<button class="chip ${S.stage === k ? 'on' : ''}" data-stage="${k}">${v} <small>${pool.filter(l => l.stage === k).length}</small></button>`).join('');
   const list = pool.filter(l => l.stage === S.stage).sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || '')).slice(0, 150);
   return `<div class="between"><h1>לוח</h1><div class="seg"><button class="${S.mineOnly ? 'on' : ''}" data-mine="1">שלי</button><button class="${S.mineOnly ? '' : 'on'}" data-mine="0">כולם</button></div></div>
-  <div class="chips mt2">${chips}</div>
+  ${bar}<div class="chips mt2">${chips}</div>
   <div class="list mt">${list.map(l => `<button class="leadrow" data-open="${l.id}"><span class="av">${esc((l.first_name || l.biz || '?').trim()[0])}</span><span class="lr-main"><b>${esc(l.first_name || l.biz)}</b><span>${esc(l.first_name ? l.biz : NICHE[l.niche] || '')}${l.city ? ' · ' + esc(l.city) : ''}</span></span><span class="lr-side">${S.mineOnly ? ago(l.updated_at) : esc(l.owner)}</span></button>`).join('') || '<p class="empty">אין כאן לידים</p>'}</div>`;
 }
 
 function fillTpl(l) { return (TPL[l.niche] || TPL.org).replace('{אני}', l.owner).replace('{שם}', (l.first_name || '').trim()).replace(/היי\s*,/, 'היי,'); }
 function viewMsgs() {
-  const owner = myName(), q = msgQueue(owner), c = counts(owner, today());
+  const owner = myName(), all = msgQueue(owner), bar = nicheBar(all), q = byNiche(all), c = counts(owner, today());
   const top = q.slice(0, 30);
   return `<div class="between"><h1>פניות</h1><span class="pill acc">${c.msg} היום</span></div>
   <p class="sub">${S.me.role === 'sender' ? 'שולחים בשביל דניאל. ' : ''}${q.length} לידים מחכים להודעה ראשונה. לוחצים "שלח", שולחים בוואטסאפ, וחוזרים.</p>
-  <div class="list mt2">${top.map(l => `<div class="card"><div class="between"><div style="min-width:0"><b style="font-size:17px">${esc(l.first_name || l.biz)}</b><div class="sub" style="font-size:13px">${subOf(l, true)}</div></div><span class="pill line">${esc(NICHE[l.niche] || '')}</span></div>
+  ${bar}<div class="list mt2">${top.map(l => `<div class="card"><div class="between"><div style="min-width:0"><b style="font-size:17px">${esc(l.first_name || l.biz)}</b><div class="sub" style="font-size:13px">${subOf(l, S.niche !== 'all' || !bar)}</div></div></div>
     <div class="row mt"><a class="btn primary" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח</a><button class="btn" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('') || '<p class="empty">אין לידים לשליחה. הוסיפו לידים למטה 👇</p>'}</div>
   ${S.me.role !== 'sender' ? `<details class="card mt2" id="addBox"><summary style="font-weight:700;cursor:pointer">➕ הוספת לידים (הדבקת רשימה)</summary>
     <p class="sub" style="font-size:13px">כל ליד בשורה: שם העסק, עיר, טלפון, אינסטגרם (אם יש). כפולים מדלגים לבד.</p>
-    <select id="addNiche" class="mt">${Object.entries(NICHE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+    <select id="addNiche" class="mt">${Object.entries(NICHE).map(([k, v]) => `<option value="${k}" ${S.niche === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
     <textarea id="addText" class="mt" rows="5" placeholder="אילוף בכיף, חולון, 050-1234567, @ilufbekef"></textarea>
     <button class="btn primary full mt" data-add="1">הוסף לרשימה שלי</button></details>` : ''}`;
 }
@@ -298,11 +308,12 @@ const RES = {
 };
 let pendingCall = null;
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-tab],[data-tab-go],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add]');
+  const t = e.target.closest('[data-tab],[data-tab-go],[data-niche],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add]');
   if (e.target.id === 'logout') { e.preventDefault(); await sb.auth.signOut(); location.reload(); return; }
   if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
   const d = t.dataset;
   if (d.tab || d.tabGo) { e.preventDefault(); S.tab = d.tab || d.tabGo; scrollTo(0, 0); render(); return; }
+  if (d.niche) { S.niche = d.niche; render(); return; }
   if (d.stage) { S.stage = d.stage; render(); return; }
   if (d.mine) { S.mineOnly = d.mine === '1'; render(); return; }
   if (d.range) { S.range = d.range; render(); return; }
@@ -397,7 +408,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 8;
+const VERSION = 9;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
