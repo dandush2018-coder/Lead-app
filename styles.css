@@ -142,3 +142,5 @@ h2{font-size:19px}
 .tabs svg{width:26px;height:26px}
 
 .hint{font-size:15px;color:var(--mute);margin:12px 2px 0}
+
+.status{display:inline-block;margin-top:8px;font-size:14px;color:var(--soft);background:#232327;border-radius:10px;padding:6px 10px}

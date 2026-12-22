@@ -123,10 +123,11 @@ function streak(name) {
 function callQueue(name) {
   const t = today();
   const q = S.leads.filter(l => l.owner === name && ['new', 'contacted', 'called'].includes(l.stage));
-  const rank = l => (l.stage === 'contacted' && l.last_msg_at && ilDay(l.last_msg_at) < t ? 0 : l.stage === 'new' ? 1 : 2) + (l.last_call_at && ilDay(l.last_call_at) === t ? 5 : 0);
+  // got a message (not today) → no answer before → message sent today → never contacted; anyone already called today goes last
+  const rank = l => (l.stage === 'contacted' ? (l.last_msg_at && ilDay(l.last_msg_at) === t ? 2 : 0) : l.stage === 'called' ? 1 : 3) + (l.last_call_at && ilDay(l.last_call_at) === t ? 10 : 0);
   return q.sort((a, b) => rank(a) - rank(b) || (a.attempts || 0) - (b.attempts || 0));
 }
-function msgQueue(name) { return S.leads.filter(l => l.owner === name && l.stage === 'new' && !l.no_whatsapp); }
+function msgQueue(name) { return S.leads.filter(l => l.owner === name && (l.stage === 'new' || l.stage === 'called') && !l.last_msg_at && !l.no_whatsapp); }
 
 /* the name stored in the database stays 'שליו'; on screen and in messages it is 'שלו' */
 const nm = n => n === 'שליו' ? 'שלו' : n;
@@ -188,12 +189,15 @@ function viewMsgs() {
 }
 
 function callStatus(l) {
-  if (l.stage === 'called') return `לא ענה${l.attempts > 1 ? ` · ${l.attempts} ניסיונות` : ''}`;
-  if (l.stage === 'contacted') return `קיבל הודעה ${ago(l.last_msg_at) || ''} · לא ענה`;
-  return l.no_whatsapp ? 'אין וואטסאפ – רק בטלפון' : 'עוד לא קיבל הודעה';
+  const bits = [];
+  if (l.last_msg_at || l.stage === 'contacted') bits.push(`📩 קיבל הודעה${l.last_msg_at ? ' ' + ago(l.last_msg_at) : ''}`);
+  else if (l.no_whatsapp) bits.push('📵 אין וואטסאפ');
+  else bits.push('🆕 עוד לא פנית אליו');
+  if (l.attempts) bits.push(`☎️ לא ענה${l.attempts > 1 ? ` ×${l.attempts}` : ''}${l.last_call_at ? ' · ' + ago(l.last_call_at) : ''}`);
+  return bits.join('   ');
 }
 function callCards(list) {
-  return list.map(l => `<div class="card lead"><button class="lead-open" data-open="${l.id}"><div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div><div class="ln">${esc(callStatus(l))}</div></button>
+  return list.map(l => `<div class="card lead"><button class="lead-open" data-open="${l.id}"><div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div><div class="status">${esc(callStatus(l))}</div></button>
     <a class="btn primary lg full mt" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר</a></div>`).join('');
 }
 function searchRows() {
@@ -202,8 +206,8 @@ function searchRows() {
   return hits.map(l => `<button class="leadrow" data-open="${l.id}"><span class="lr-main"><b>${title(l)}</b><span>${line2(l)}</span></span><span class="lr-side">${esc(STAGE_NAME[l.stage])}</span></button>`).join('') || '<p class="empty">לא נמצא</p>';
 }
 function viewCalls() {
-  const n = viewName(), c = counts(n, today()), q = callQueue(n).filter(l => l.stage !== 'new' || l.no_whatsapp || !msgQueue(n).length);
-  return `${head('שיחות', c.call, GOALS.call, `${q.length} עסקים להתקשר אליהם – קיבלו הודעה ולא ענו, או שאין להם וואטסאפ`)}
+  const n = viewName(), c = counts(n, today()), q = callQueue(n);
+  return `${head('שיחות', c.call, GOALS.call, `${q.length} עסקים להתקשר אליהם. למעלה – מי שקיבל הודעה ולא ענה`)}
   <input type="search" id="q" class="mt2 search" placeholder="🔎 מישהו ענה? חפש לפי שם או טלפון" value="${esc(S.q || '')}" autocomplete="off">
   <div id="res" class="list mt">${searchRows()}</div>
   <div id="queue" class="list mt" ${S.q ? 'hidden' : ''}>${callCards(q.slice(0, 30)) || '<p class="empty">אין למי להתקשר כרגע ✨</p>'}</div>`;
@@ -228,7 +232,7 @@ function viewSum() {
 /* ---------- lead sheet ---------- */
 function openLead(id) {
   const l = byId(id); if (!l) return;
-  const canMsg = l.stage === 'new' && !l.no_whatsapp;
+  const canMsg = ['new', 'called'].includes(l.stage) && !l.last_msg_at && !l.no_whatsapp;
   sheet(`<div class="lt" style="font-size:26px">${title(l)}</div><div class="ls">${line2(l)}</div>
   <div class="ln">${esc(STAGE_NAME[l.stage])}${l.note ? ' · ' + esc(l.note) : ''}</div>
   <a class="btn primary lg full mt2" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר · <span dir="ltr">${esc(l.phone)}</span></a>
@@ -341,7 +345,7 @@ document.addEventListener('click', async e => {
   if (d.range) { S.range = d.range; render(); return; }
   if (d.open) { openLead(d.open); return; }
   if (d.call) { pendingCall = { id: d.call, at: Date.now() }; try { localStorage.setItem('pendingCall', JSON.stringify(pendingCall)); } catch (_) {} closeSheet(); return; }
-  if (d.sent) { const l = byId(d.sent); if (l && l.stage === 'new') { pendingMsg = { id: l.id, at: Date.now() }; try { localStorage.setItem('pendingMsg', JSON.stringify(pendingMsg)); } catch (_) {} } closeSheet(); return; }
+  if (d.sent) { const l = byId(d.sent); if (l && ['new', 'called'].includes(l.stage) && !l.last_msg_at) { pendingMsg = { id: l.id, at: Date.now() }; try { localStorage.setItem('pendingMsg', JSON.stringify(pendingMsg)); } catch (_) {} } closeSheet(); return; }
   if (d.nowa) { const l = byId(d.nowa); act(l, { no_whatsapp: true }, null, null, 'סומן: אין וואטסאפ'); return; }
   if (d.close) { closeSheet(); return; }
   if (d.res) {
@@ -382,13 +386,13 @@ document.addEventListener('visibilitychange', () => {
 });
 let pendingMsg = null;
 function askSent(id) {
-  const l = byId(id); if (!l || l.stage !== 'new') return;
+  const l = byId(id); if (!l || !['new', 'called'].includes(l.stage) || l.last_msg_at) return;
   const t = $('#toast'); clearTimeout(toastT);
   t.innerHTML = `<span>נשלח ל${esc(l.first_name || l.biz)}?</span><div class="row" style="gap:6px"><button data-q="no">לא</button><button data-q="nowa">אין וואטסאפ</button><button data-q="yes" class="acc">נשלח ✓</button></div>`;
   t.classList.add('ask'); t.hidden = false;
   t.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
     t.hidden = true; t.classList.remove('ask'); const q = b.dataset.q;
-    if (q === 'yes') act(l, { stage: 'contacted', last_msg_at: new Date().toISOString() }, 'msg', 'sent', 'נספרה פנייה');
+    if (q === 'yes') act(l, { stage: l.stage === 'new' ? 'contacted' : l.stage, last_msg_at: new Date().toISOString() }, 'msg', 'sent', 'נספרה פנייה');
     if (q === 'nowa') act(l, { no_whatsapp: true }, null, null, 'סומן: אין וואטסאפ');
   });
 }
@@ -435,7 +439,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 18;
+const VERSION = 19;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
