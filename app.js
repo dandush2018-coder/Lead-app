@@ -110,8 +110,12 @@ function render() {
   if (!allowed.includes(S.tab)) S.tab = allowed[0];
   tabs.querySelectorAll('button').forEach(b => { b.hidden = !allowed.includes(b.dataset.tab); b.classList.toggle('on', b.dataset.tab === S.tab); });
   if (!S.loaded) { $('#view').innerHTML = '<p class="empty">טוען…</p>'; return; }
+  const a = document.activeElement;
+  if (a && $('#view').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { S.dirty = true; return; }
+  S.dirty = false;
   const v = { home: viewHome, board: viewBoard, msgs: viewMsgs, reports: viewReports }[S.tab]();
   $('#view').innerHTML = v;
+  const det = $('#addBox'); if (det) { det.open = !!S.addOpen; det.ontoggle = () => S.addOpen = det.open; }
 }
 
 function leadCard(l, big) {
@@ -172,7 +176,7 @@ function viewMsgs() {
   <p class="sub">${S.me.role === 'sender' ? 'שולחים בשביל דניאל. ' : ''}${q.length} לידים מחכים להודעה ראשונה. לוחצים "שלח", שולחים בוואטסאפ, וחוזרים.</p>
   <div class="list mt2">${top.map(l => `<div class="card"><div class="between"><div style="min-width:0"><b style="font-size:17px">${esc(l.first_name || l.biz)}</b><div class="sub" style="font-size:13px">${subOf(l, true)}</div></div><span class="pill line">${esc(NICHE[l.niche] || '')}</span></div>
     <div class="row mt"><a class="btn primary" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח</a><button class="btn" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('') || '<p class="empty">אין לידים לשליחה. הוסיפו לידים למטה 👇</p>'}</div>
-  ${S.me.role !== 'sender' ? `<details class="card mt2"><summary style="font-weight:700;cursor:pointer">➕ הוספת לידים (הדבקת רשימה)</summary>
+  ${S.me.role !== 'sender' ? `<details class="card mt2" id="addBox"><summary style="font-weight:700;cursor:pointer">➕ הוספת לידים (הדבקת רשימה)</summary>
     <p class="sub" style="font-size:13px">כל ליד בשורה: שם העסק, עיר, טלפון, אינסטגרם (אם יש). כפולים מדלגים לבד.</p>
     <select id="addNiche" class="mt">${Object.entries(NICHE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
     <textarea id="addText" class="mt" rows="5" placeholder="אילוף בכיף, חולון, 050-1234567, @ilufbekef"></textarea>
@@ -195,7 +199,8 @@ function viewReports() {
   <div class="funnel">${row('פניות', sum.msg)}${row('שיחות', sum.call)}${row('שיחות מלאות', sum.talk)}${row('שיחות מכירה', sum.sales)}${row('סגרנו', sum.won)}</div></div>
   <div class="grid2 mt"><div class="card"><div class="sub" style="font-size:12px;margin:0">פנייה ← שיחת מכירה</div><div style="font-size:26px;font-weight:800">${reply}%</div></div><div class="card"><div class="sub" style="font-size:12px;margin:0">הכנסות</div><div style="font-size:26px;font-weight:800;color:var(--acc)">${income.toLocaleString('he-IL')} ₪</div></div></div>
   <div class="card mt"><div style="font-weight:600;font-size:14px">שיחות מכירה לפי נישה</div>${niche}</div>
-  <div class="grid2 mt">${ppl}</div>`;
+  <div class="grid2 mt">${ppl}</div>
+  <p class="empty" style="margin-top:28px;font-size:13px">מחובר כ${esc(S.me.name)} · <a href="#" id="logout">יציאה</a></p>`;
 }
 
 /* ---------- lead sheet ---------- */
@@ -208,7 +213,7 @@ function openLead(id) {
   ${l.first_name ? '' : `<div class="row mt"><input type="text" id="fname" placeholder="שם פרטי של בעל העסק"><button class="btn" data-fname="${l.id}">שמור</button></div>`}
   <div class="row mt" style="flex-wrap:wrap">${links}</div>
   <a class="btn primary lg full mt" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר · <span dir="ltr">${esc(l.phone)}</span></a>
-  <div class="row mt"><a class="btn" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">שלח פנייה</a><a class="btn" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener">צ'אט בוואטסאפ</a></div>
+  <div class="row mt">${l.stage === 'new' && !l.no_whatsapp ? `<a class="btn" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">שלח פנייה</a>` : ''}<a class="btn" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener">צ'אט בוואטסאפ</a></div>
   ${l.stage === 'contacted' ? `<button class="btn full mt" style="border-color:var(--acc);color:var(--acc)" data-booked="${l.id}">ענה להודעה – נקבעה שיחת מכירה</button>` : ''}
   <div class="field mt2"><label>שלב</label><div class="chips" style="flex-wrap:wrap;margin:0;padding:0">${STAGES.map(([k, v]) => `<button class="chip ${l.stage === k ? 'on' : ''}" data-setstage="${k}" data-id="${l.id}">${v}</button>`).join('')}</div></div>
   ${l.stage === 'won' ? `<div class="field mt"><label for="deal">סכום העסקה (₪)</label><input type="number" id="deal" inputmode="numeric" value="${esc(l.deal_amount ?? '')}" data-deal="${l.id}"></div>` : ''}
@@ -247,6 +252,7 @@ const RES = {
 let pendingCall = null;
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-tab],[data-tab-go],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add]');
+  if (e.target.id === 'logout') { e.preventDefault(); await sb.auth.signOut(); location.reload(); return; }
   if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
   const d = t.dataset;
   if (d.tab || d.tabGo) { e.preventDefault(); S.tab = d.tab || d.tabGo; scrollTo(0, 0); render(); return; }
@@ -275,6 +281,7 @@ document.addEventListener('click', async e => {
   if (d.fname) { const v = $('#fname').value.trim(); if (!v) return; const l = byId(d.fname); await act(l, { first_name: v }, null, null, 'השם נשמר'); openLead(l.id); return; }
   if (d.add) { addLeads(); return; }
 });
+document.addEventListener('focusout', () => setTimeout(() => { if (S.dirty) render(); }, 50));
 document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.note) { const l = byId(el.dataset.note); if ((l.note || '') !== el.value) { l.note = el.value; await updateLead(l.id, { note: el.value }).catch(err => toast('לא נשמר: ' + err.message)); toast('✓ ההערה נשמרה'); } }
