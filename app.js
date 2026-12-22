@@ -1,5 +1,5 @@
 'use strict';
-/* הלידים הפלצנים – אפליקציית לידים לדניאל ושליו */
+/* הלידים הפלצנים – אפליקציית לידים לדניאל ושלו */
 const SUPA_URL = 'https://wkomnfjhznzsnldynuzd.supabase.co';
 const SUPA_KEY = 'sb_publishable_58D5ltNJwxqJXBv5_e7IyA_QvSwe6z6';
 const sb = supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
@@ -125,6 +125,8 @@ function callQueue(name) {
 }
 function msgQueue(name) { return S.leads.filter(l => l.owner === name && l.stage === 'new' && !l.no_whatsapp); }
 
+/* the name stored in the database stays 'שליו'; on screen and in messages it is 'שלו' */
+const nm = n => n === 'שליו' ? 'שלו' : n;
 const MY_NICHES = { 'דניאל': ['org', 'clean'], 'שליו': ['dog', 'clean'] };
 function openRequest() {
   const ns = MY_NICHES[S.me.name] || Object.keys(NICHE);
@@ -180,10 +182,10 @@ function viewHome() {
   const n = S.me.name, c = counts(n, today()), y = counts(n, daysAgo(1), daysAgo(1));
   const ws = weekStart(), me = points(counts(n, ws));
   const other = n === 'דניאל' ? 'שליו' : 'דניאל', them = points(counts(other, ws));
-  const max = Math.max(me, them, 1), lead = me === them ? 'שוויון' : (me > them ? n : other) + ' +' + Math.abs(me - them);
+  const max = Math.max(me, them, 1), lead = me === them ? 'שוויון' : nm(me > them ? n : other) + ' +' + Math.abs(me - them);
   const next = callQueue(n)[0]; const st = streak(n);
   return `<div class="between"><span class="date">${hebDate()}</span>${st > 1 ? `<span class="pill acc">רצף: ${st} ימים</span>` : ''}</div>
-  <h1>${greet()}, ${esc(n)}</h1>
+  <h1>${greet()}, ${esc(nm(n))}</h1>
   <p class="sub">אתמול: ${y.msg} פניות, ${y.call} שיחות${y.sales ? `, ${y.sales} שיחות מכירה` : ''}.</p>
   <div class="card mt2">
     <div class="between" style="align-items:flex-end"><div><div class="sub" style="font-size:13px;margin:0">פניות היום</div><div class="big">${c.msg}</div></div><span class="sub" style="font-size:14px">מתוך ${GOALS.msg}</span></div>
@@ -195,8 +197,8 @@ function viewHome() {
     </div></div>
   <div class="card mt stack">
     <div class="between" style="font-size:14px;font-weight:600"><span>מי מוביל השבוע</span><span style="color:var(--acc)">${esc(lead)}</span></div>
-    <div class="race"><span>${esc(n)}</span><div class="bar"><i style="width:${me / max * 100}%"></i></div><b>${me}</b></div>
-    <div class="race"><span>${esc(other)}</span><div class="bar"><i style="width:${them / max * 100}%;background:#6a6a70"></i></div><b>${them}</b></div>
+    <div class="race"><span>${esc(nm(n))}</span><div class="bar"><i style="width:${me / max * 100}%"></i></div><b>${me}</b></div>
+    <div class="race"><span>${esc(nm(other))}</span><div class="bar"><i style="width:${them / max * 100}%;background:#6a6a70"></i></div><b>${them}</b></div>
   </div>
   <div class="between mt2"><h2>הליד הבא</h2><a href="#" data-tab-go="board" style="font-size:14px;font-weight:600">כל הלידים</a></div>
   ${next ? leadCard(next) : '<p class="empty">אין לידים בתור לשיחה ✨</p>'}`;
@@ -209,10 +211,10 @@ function viewBoard() {
   const list = pool.filter(l => l.stage === S.stage).sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || '')).slice(0, 150);
   return `<div class="between"><h1>לוח</h1><div class="seg"><button class="${S.mineOnly ? 'on' : ''}" data-mine="1">שלי</button><button class="${S.mineOnly ? '' : 'on'}" data-mine="0">כולם</button></div></div>
   ${bar}<div class="chips mt2">${chips}</div>
-  <div class="list mt">${list.map(l => `<button class="leadrow" data-open="${l.id}"><span class="av">${esc((l.first_name || l.biz || '?').trim()[0])}</span><span class="lr-main"><b>${esc(l.first_name || l.biz)}</b><span>${esc(l.first_name ? l.biz : NICHE[l.niche] || '')}${l.city ? ' · ' + esc(l.city) : ''}</span></span><span class="lr-side">${S.mineOnly ? ago(l.updated_at) : esc(l.owner)}</span></button>`).join('') || '<p class="empty">אין כאן לידים</p>'}</div>`;
+  <div class="list mt">${list.map(l => `<button class="leadrow" data-open="${l.id}"><span class="av">${esc((l.first_name || l.biz || '?').trim()[0])}</span><span class="lr-main"><b>${esc(l.first_name || l.biz)}</b><span>${esc(l.first_name ? l.biz : NICHE[l.niche] || '')}${l.city ? ' · ' + esc(l.city) : ''}</span></span><span class="lr-side">${S.mineOnly ? ago(l.updated_at) : esc(nm(l.owner))}</span></button>`).join('') || '<p class="empty">אין כאן לידים</p>'}</div>`;
 }
 
-function fillTpl(l) { return (TPL[l.niche] || TPL.org).replace('{אני}', l.owner).replace('{שם}', (l.first_name || '').trim()).replace(/היי\s*,/, 'היי,'); }
+function fillTpl(l) { return (TPL[l.niche] || TPL.org).replace('{אני}', nm(l.owner)).replace('{שם}', (l.first_name || '').trim()).replace(/היי\s*,/, 'היי,'); }
 function viewMsgs() {
   const owner = myName(), all = msgQueue(owner), bar = nicheBar(all), q = byNiche(all), c = counts(owner, today());
   const top = q.slice(0, 30);
@@ -241,14 +243,14 @@ function viewReports() {
   const reply = sum.msg ? (sum.sales / sum.msg * 100).toFixed(1) : '0';
   const income = S.leads.filter(l => l.stage === 'won' && l.deal_amount && ilDay(l.updated_at) >= from).reduce((a, l) => a + +l.deal_amount, 0);
   const niche = Object.entries(NICHE).map(([k, v]) => { const n = ev.filter(e => (e.result === 'booked' || e.result === 'sales') && byId(e.lead_id)?.niche === k).length; return `<div class="kv"><span>${v}</span><b>${n}</b></div>`; }).join('');
-  const ppl = ['דניאל', 'שליו'].map(n => { const c = counts(n, from); return `<div class="card"><b>${n}</b><div class="kv"><span>פניות</span><b>${c.msg}</b></div><div class="kv"><span>שיחות</span><b>${c.call}</b></div><div class="kv"><span>שיחות מלאות</span><b>${c.talk}</b></div><div class="kv"><span>שיחות מכירה</span><b>${c.sales}</b></div><div class="kv"><span>סגירות</span><b>${c.won}</b></div></div>`; }).join('');
+  const ppl = ['דניאל', 'שליו'].map(n => { const c = counts(n, from); return `<div class="card"><b>${nm(n)}</b><div class="kv"><span>פניות</span><b>${c.msg}</b></div><div class="kv"><span>שיחות</span><b>${c.call}</b></div><div class="kv"><span>שיחות מלאות</span><b>${c.talk}</b></div><div class="kv"><span>שיחות מכירה</span><b>${c.sales}</b></div><div class="kv"><span>סגירות</span><b>${c.won}</b></div></div>`; }).join('');
   return `<div class="between"><h1>דוחות</h1><div class="seg"><button class="${S.range === 'week' ? 'on' : ''}" data-range="week">שבוע</button><button class="${S.range === 'month' ? 'on' : ''}" data-range="month">חודש</button></div></div>
   <div class="card mt2"><div style="font-weight:600;font-size:14px;margin-bottom:14px">הדרך ללקוח – ${S.range === 'week' ? 'השבוע' : '30 יום'}</div>
   <div class="funnel">${row('פניות', sum.msg)}${row('שיחות', sum.call)}${row('שיחות מלאות', sum.talk)}${row('שיחות מכירה', sum.sales)}${row('סגרנו', sum.won)}</div></div>
   <div class="grid2 mt"><div class="card"><div class="sub" style="font-size:12px;margin:0">פנייה ← שיחת מכירה</div><div style="font-size:26px;font-weight:600">${reply}%</div></div><div class="card"><div class="sub" style="font-size:12px;margin:0">הכנסות</div><div style="font-size:26px;font-weight:600;color:var(--acc)">${income.toLocaleString('he-IL')} ₪</div></div></div>
   <div class="card mt"><div style="font-weight:600;font-size:14px">שיחות מכירה לפי נישה</div>${niche}</div>
   <div class="grid2 mt">${ppl}</div>
-  <p class="empty" style="margin-top:28px;font-size:13px">מחובר כ${esc(S.me.name)} · גרסה ${VERSION} · <a href="#" id="logout">יציאה</a></p>`;
+  <p class="empty" style="margin-top:28px;font-size:13px">מחובר כ${esc(nm(S.me.name))} · גרסה ${VERSION} · <a href="#" id="logout">יציאה</a></p>`;
 }
 
 /* ---------- lead sheet ---------- */
@@ -266,7 +268,7 @@ function openLead(id) {
   <div class="field mt2"><label>שלב</label><div class="chips" style="flex-wrap:wrap;margin:0;padding:0">${STAGES.map(([k, v]) => `<button class="chip ${l.stage === k ? 'on' : ''}" data-setstage="${k}" data-id="${l.id}">${v}</button>`).join('')}</div></div>
   ${l.stage === 'won' ? `<div class="field mt"><label for="deal">סכום העסקה (₪)</label><input type="number" id="deal" inputmode="numeric" value="${esc(l.deal_amount ?? '')}" data-deal="${l.id}"></div>` : ''}
   <div class="field mt"><label for="note">הערה</label><textarea id="note" data-note="${l.id}" placeholder="למשל: עובד לבד, רוב הלקוחות מהמלצות">${esc(l.note || '')}</textarea></div>
-  <div class="card mt" style="padding:4px 14px"><div class="kv"><span>אחראי</span><b>${esc(l.owner)}</b></div><div class="kv"><span>ניסיונות חיוג</span><b>${l.attempts || 0}</b></div><div class="kv"><span>טלפון</span><b dir="ltr">${esc(l.phone)}</b></div></div>`);
+  <div class="card mt" style="padding:4px 14px"><div class="kv"><span>אחראי</span><b>${esc(nm(l.owner))}</b></div><div class="kv"><span>ניסיונות חיוג</span><b>${l.attempts || 0}</b></div><div class="kv"><span>טלפון</span><b dir="ltr">${esc(l.phone)}</b></div></div>`);
 }
 
 function afterCall(id) {
@@ -435,7 +437,7 @@ async function addLeads() {
 /* ---------- login ---------- */
 function viewLogin(msg = '') {
   $('#tabs').hidden = true;
-  $('#view').innerHTML = `<div class="login"><div class="logo">ל</div><h1>הלידים הפלצנים</h1><p class="sub">של דניאל ושליו</p>
+  $('#view').innerHTML = `<div class="login"><div class="logo">ל</div><h1>הלידים הפלצנים</h1><p class="sub">של דניאל ושלו</p>
   <div class="field"><label for="em">אימייל</label><input type="email" id="em" autocomplete="email" inputmode="email"></div>
   <div class="field"><label for="pw">סיסמה</label><input type="password" id="pw" autocomplete="current-password"></div>
   <button class="btn primary lg full" id="loginBtn">כניסה</button>
@@ -454,7 +456,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 11;
+const VERSION = 12;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
