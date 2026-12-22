@@ -31,6 +31,7 @@ const ICON = {
 
 /* ---------- dates (Israel) ---------- */
 const ilDay = d => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+const subOf = (l, noNiche) => [l.first_name ? l.biz : null, noNiche ? null : NICHE[l.niche], l.city].filter(Boolean).map(esc).join(' · ');
 const today = () => ilDay(Date.now());
 const daysAgo = n => ilDay(Date.now() - n * 864e5);
 function weekStart() { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jerusalem' })); d.setDate(d.getDate() - d.getDay()); return ilDay(d.getTime() + 0); }
@@ -117,7 +118,7 @@ function leadCard(l, big) {
   return `<div class="card mt">
     <button class="between" data-open="${l.id}" style="all:unset;display:flex;justify-content:space-between;width:100%;gap:8px;cursor:pointer">
       <div style="display:flex;flex-direction:column;gap:2px;min-width:0"><b style="font-size:18px">${esc(l.first_name || l.biz)}</b><span class="sub" style="font-size:14px">${subOf(l)}</span></div>
-      <span class="pill line">${esc(STAGE_NAME[l.stage])}</span>
+      <span class="pill line" style="align-self:flex-start">${esc(STAGE_NAME[l.stage])}</span>
     </button>
     <div class="row mt">
       <a class="btn primary" style="flex:1" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר</a>
@@ -169,7 +170,7 @@ function viewMsgs() {
   const top = q.slice(0, 30);
   return `<div class="between"><h1>פניות</h1><span class="pill acc">${c.msg} היום</span></div>
   <p class="sub">${S.me.role === 'sender' ? 'שולחים בשביל דניאל. ' : ''}${q.length} לידים מחכים להודעה ראשונה. לוחצים "שלח", שולחים בוואטסאפ, וחוזרים.</p>
-  <div class="list mt2">${top.map(l => `<div class="card"><div class="between"><div style="min-width:0"><b style="font-size:17px">${esc(l.first_name || l.biz)}</b><div class="sub" style="font-size:13px">${subOf(l)}</div></div><span class="pill line">${esc(NICHE[l.niche] || '')}</span></div>
+  <div class="list mt2">${top.map(l => `<div class="card"><div class="between"><div style="min-width:0"><b style="font-size:17px">${esc(l.first_name || l.biz)}</b><div class="sub" style="font-size:13px">${subOf(l, true)}</div></div><span class="pill line">${esc(NICHE[l.niche] || '')}</span></div>
     <div class="row mt"><a class="btn primary" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח</a><button class="btn" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('') || '<p class="empty">אין לידים לשליחה. הוסיפו לידים למטה 👇</p>'}</div>
   ${S.me.role !== 'sender' ? `<details class="card mt2"><summary style="font-weight:700;cursor:pointer">➕ הוספת לידים (הדבקת רשימה)</summary>
     <p class="sub" style="font-size:13px">כל ליד בשורה: שם העסק, עיר, טלפון, אינסטגרם (אם יש). כפולים מדלגים לבד.</p>
