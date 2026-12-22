@@ -105,6 +105,7 @@ function msgQueue(name) { return S.leads.filter(l => l.owner === name && l.stage
 /* ---------- views ---------- */
 function render() {
   if (!S.me) return;
+  const vw = $('#view'); vw.classList.remove('swap'); void vw.offsetWidth; if (S.lastTab !== S.tab) { vw.classList.add('swap'); S.lastTab = S.tab; }
   const tabs = $('#tabs'); tabs.hidden = false;
   const allowed = S.me.role === 'sender' ? ['msgs'] : ['home', 'board', 'msgs', 'reports'];
   if (!allowed.includes(S.tab)) S.tab = allowed[0];
@@ -234,8 +235,43 @@ function afterCall(id) {
   </div>`);
 }
 
-function sheet(html) { const w = $('#sheet'); w.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>${html}</div>`; w.hidden = false; }
-function closeSheet() { $('#sheet').hidden = true; $('#sheet').innerHTML = ''; }
+let sheetT;
+function sheet(html) {
+  const w = $('#sheet'), fresh = w.hidden;
+  w.innerHTML = `<div class="sheet${fresh ? ' in' : ''}" role="dialog" aria-modal="true"><div class="grab-zone"><div class="grab"></div></div>${html}</div>`;
+  clearTimeout(sheetT); w.hidden = false; w.classList.remove('out'); w.style.background = '';
+  document.body.classList.add('locked'); dragSheet(w.firstElementChild);
+}
+function closeSheet(fast) {
+  const w = $('#sheet'); if (w.hidden) return;
+  const done = () => { w.hidden = true; w.innerHTML = ''; w.classList.remove('out'); document.body.classList.remove('locked'); };
+  if (fast) return done();
+  w.classList.add('out'); clearTimeout(sheetT); sheetT = setTimeout(done, 220);
+}
+/* swipe the panel down to close, like a real app */
+function dragSheet(el) {
+  let y0 = null, dy = 0, t0 = 0, fromTop = false;
+  el.addEventListener('touchstart', e => {
+    fromTop = el.scrollTop <= 0 || !!e.target.closest('.grab-zone');
+    if (!fromTop || e.target.closest('input,textarea,select')) { y0 = null; return; }
+    y0 = e.touches[0].clientY; dy = 0; t0 = Date.now(); el.style.transition = 'none';
+  }, { passive: true });
+  el.addEventListener('touchmove', e => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy <= 0) { el.style.transform = ''; return; }
+    if (e.cancelable) e.preventDefault();
+    el.style.transform = `translateY(${dy}px)`;
+    el.parentElement.style.background = `rgba(0,0,0,${Math.max(0, .6 - dy / 800)})`;
+  }, { passive: false });
+  el.addEventListener('touchend', () => {
+    if (y0 === null) return; y0 = null;
+    const fast = dy > 40 && dy / (Date.now() - t0) > .5;
+    el.style.transition = 'transform .22s ease-out';
+    if (dy > el.offsetHeight * .25 || fast) { el.style.transform = 'translateY(100%)'; el.parentElement.style.background = 'rgba(0,0,0,0)'; setTimeout(() => closeSheet(true), 200); }
+    else { el.style.transform = ''; el.parentElement.style.background = ''; }
+  });
+}
 let toastT;
 function toast(msg, undo) {
   const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button>בטל</button>' : ''}`; t.hidden = false;
