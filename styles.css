@@ -1,4 +1,5 @@
 :root{--bg:#0e0e10;--card:#18181b;--line:#26262b;--line2:#3a3a40;--ink:#f2f2f0;--mute:#8d8d93;--soft:#d0d0d4;--acc:#c8ff3d;--bad:#ff8a7a;--safe-b:env(safe-area-inset-bottom);--safe-t:env(safe-area-inset-top)}
+[hidden]{display:none!important}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Heebo,system-ui,sans-serif;overscroll-behavior:none}
 button,input,textarea,select{font:inherit;color:inherit}
@@ -13,7 +14,7 @@ h2{margin:0;font-size:18px;font-weight:700}
 .card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px}
 .mt{margin-top:12px}.mt2{margin-top:20px}
 .date{font-size:13px;font-weight:600;color:var(--mute)}
-.pill{font-size:12px;font-weight:700;border-radius:99px;padding:4px 10px;white-space:nowrap}
+.pill{flex-shrink:0;font-size:12px;font-weight:700;border-radius:99px;padding:4px 10px;white-space:nowrap}
 .pill.acc{background:var(--acc);color:#0e0e10}
 .pill.line{border:1px solid var(--line2);color:var(--soft);font-weight:600}
 .big{font-size:44px;font-weight:800;line-height:1}
