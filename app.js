@@ -40,19 +40,36 @@ function greet() { const h = +new Date().toLocaleString('en-US', { hour: 'numeri
 function ago(ts) { if (!ts) return ''; const d = ilDay(ts); if (d === today()) return 'היום'; if (d === daysAgo(1)) return 'אתמול'; const n = Math.round((new Date(today()) - new Date(d)) / 864e5); return `לפני ${n} ימים`; }
 
 /* ---------- data ---------- */
+async function fetchAll(make) {
+  const out = []; for (let from = 0; ; from += 1000) {
+    const { data, error } = await make().range(from, from + 999);
+    if (error) return { error }; out.push(...data); if (data.length < 1000) return { data: out };
+  }
+}
 async function loadAll() {
   const [l, e] = await Promise.all([
-    sb.from('leads').select('*').order('created_at', { ascending: true }).limit(5000),
-    sb.from('events').select('*').gte('day', daysAgo(40)).limit(20000)
+    fetchAll(() => sb.from('leads').select('*').order('created_at', { ascending: true }).order('id')),
+    fetchAll(() => sb.from('events').select('*').gte('day', daysAgo(40)).order('at').order('id'))
   ]);
   if (l.error) { $('#view').innerHTML = `<p class="empty">שגיאה בטעינה: ${esc(l.error.message)}<br><br><button class="btn" onclick="location.reload()">נסה שוב</button></p>`; return; }
   S.leads = l.data; S.events = e.data || []; S.loaded = true; render();
 }
 let reloadT;
 function liveReload() { clearTimeout(reloadT); reloadT = setTimeout(loadAll, 400); }
+function applyChange(list, p) {
+  const id = (p.new && p.new.id) || (p.old && p.old.id); if (!id) return liveReload();
+  const i = S[list].findIndex(x => x.id === id);
+  if (p.eventType === 'DELETE') { if (i >= 0) S[list].splice(i, 1); }
+  else if (i >= 0) Object.assign(S[list][i], p.new); else S[list].push(p.new);
+  clearTimeout(reloadT); reloadT = setTimeout(render, 150);
+}
 function subscribe() {
-  sb.channel('all').on('postgres_changes', { event: '*', schema: 'public', table: 'leads' }, liveReload)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'events' }, liveReload).subscribe();
+  sb.channel('all').on('postgres_changes', { event: '*', schema: 'public', table: 'leads' }, p => applyChange('leads', p))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'events' }, p => applyChange('events', p))
+    .subscribe(st => { if (st === 'SUBSCRIBED' && S.loaded) liveReload(); });
+  // after the phone was asleep or the app was in the background a while, refresh everything once
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 60e3) liveReload(); });
 }
 const byId = id => S.leads.find(l => l.id === id);
 const myName = () => S.me.role === 'sender' ? 'דניאל' : S.me.name;
@@ -70,7 +87,7 @@ async function act(lead, patch, kind, result, label) {
   try {
     await updateLead(lead.id, patch);
     const evId = kind ? await logEvent(lead, kind, result) : null;
-    if (kind) S.events.push({ id: evId, lead_id: lead.id, kind, result, by_user: S.me.name, for_owner: lead.owner, day: today(), at: new Date().toISOString() });
+    if (kind && !S.events.some(x => x.id === evId)) S.events.push({ id: evId, lead_id: lead.id, kind, result, by_user: S.me.name, for_owner: lead.owner, day: today(), at: new Date().toISOString() });
     render();
     toast(`✓ ${label}`, async () => {
       Object.assign(lead, prev); S.events = S.events.filter(x => x.id !== evId); render();
@@ -131,7 +148,7 @@ function render() {
 function leadCard(l, big) {
   return `<div class="card mt">
     <button class="between" data-open="${l.id}" style="all:unset;display:flex;justify-content:space-between;width:100%;gap:8px;cursor:pointer">
-      <div style="display:flex;flex-direction:column;gap:2px;min-width:0"><b style="font-size:18px">${esc(l.first_name || l.biz)}</b><span class="sub" style="font-size:14px">${subOf(l)}</span></div>
+      <div style="display:flex;flex-direction:column;gap:2px;min-width:0"><b style="font-size:18px;font-weight:500">${esc(l.first_name || l.biz)}</b><span class="sub" style="font-size:14px">${subOf(l)}</span></div>
       <span class="pill line" style="align-self:flex-start">${esc(STAGE_NAME[l.stage])}</span>
     </button>
     <div class="row mt">
@@ -153,7 +170,7 @@ function viewHome() {
   <h1>${greet()}, ${esc(n)}</h1>
   <p class="sub">אתמול: ${y.msg} פניות, ${y.call} שיחות${y.sales ? `, ${y.sales} שיחות מכירה` : ''}.</p>
   <div class="card mt2">
-    <div class="between" style="align-items:flex-end"><div><div class="sub" style="font-size:13px;margin:0">פניות היום</div><div class="big">${c.msg}</div></div><span class="sub" style="font-size:14px">יעד ${GOALS.msg} · אפשר לעבור</span></div>
+    <div class="between" style="align-items:flex-end"><div><div class="sub" style="font-size:13px;margin:0">פניות היום</div><div class="big">${c.msg}</div></div><span class="sub" style="font-size:14px">מתוך ${GOALS.msg}</span></div>
     <div class="bar mt"><i style="width:${Math.min(100, c.msg / GOALS.msg * 100)}%"></i></div>
     <div class="grid3 mt">
       <div class="mini"><div class="l">שיחות</div><div class="v">${c.call}<small>/${GOALS.call}</small></div></div>
@@ -184,10 +201,10 @@ function viewMsgs() {
   const owner = myName(), all = msgQueue(owner), bar = nicheBar(all), q = byNiche(all), c = counts(owner, today());
   const top = q.slice(0, 30);
   return `<div class="between"><h1>פניות</h1><span class="pill acc">${c.msg} היום</span></div>
-  <p class="sub">${S.me.role === 'sender' ? 'שולחים בשביל דניאל. ' : ''}${q.length} לידים מחכים להודעה ראשונה. לוחצים "שלח", שולחים בוואטסאפ, וחוזרים.</p>
-  ${bar}<div class="list mt2">${top.map(l => `<div class="card"><div class="between"><div style="min-width:0"><b style="font-size:17px">${esc(l.first_name || l.biz)}</b><div class="sub" style="font-size:13px">${subOf(l, S.niche !== 'all' || !bar)}</div></div></div>
+  <p class="sub">${q.length} מחכים להודעה${S.me.role === 'sender' ? ' · בשביל דניאל' : ''}</p>
+  ${bar}<div class="list mt2">${top.map(l => `<div class="card"><div class="between"><div style="min-width:0"><b style="font-size:17px;font-weight:500">${esc(l.first_name || l.biz)}</b><div class="sub" style="font-size:13px">${subOf(l, S.niche !== 'all' || !bar)}</div></div></div>
     <div class="row mt"><a class="btn primary" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח</a><button class="btn" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('') || '<p class="empty">אין לידים לשליחה. הוסיפו לידים למטה 👇</p>'}</div>
-  ${S.me.role !== 'sender' ? `<details class="card mt2" id="addBox"><summary style="font-weight:700;cursor:pointer">➕ הוספת לידים (הדבקת רשימה)</summary>
+  ${S.me.role !== 'sender' ? `<details class="card mt2" id="addBox"><summary style="font-weight:500;cursor:pointer;color:var(--soft)">＋ הוספת לידים ידנית</summary>
     <p class="sub" style="font-size:13px">כל ליד בשורה: שם העסק, עיר, טלפון, אינסטגרם (אם יש). כפולים מדלגים לבד.</p>
     <select id="addNiche" class="mt">${Object.entries(NICHE).map(([k, v]) => `<option value="${k}" ${S.niche === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
     <textarea id="addText" class="mt" rows="5" placeholder="אילוף בכיף, חולון, 050-1234567, @ilufbekef"></textarea>
@@ -208,7 +225,7 @@ function viewReports() {
   return `<div class="between"><h1>דוחות</h1><div class="seg"><button class="${S.range === 'week' ? 'on' : ''}" data-range="week">שבוע</button><button class="${S.range === 'month' ? 'on' : ''}" data-range="month">חודש</button></div></div>
   <div class="card mt2"><div style="font-weight:600;font-size:14px;margin-bottom:14px">הדרך ללקוח – ${S.range === 'week' ? 'השבוע' : '30 יום'}</div>
   <div class="funnel">${row('פניות', sum.msg)}${row('שיחות', sum.call)}${row('שיחות מלאות', sum.talk)}${row('שיחות מכירה', sum.sales)}${row('סגרנו', sum.won)}</div></div>
-  <div class="grid2 mt"><div class="card"><div class="sub" style="font-size:12px;margin:0">פנייה ← שיחת מכירה</div><div style="font-size:26px;font-weight:800">${reply}%</div></div><div class="card"><div class="sub" style="font-size:12px;margin:0">הכנסות</div><div style="font-size:26px;font-weight:800;color:var(--acc)">${income.toLocaleString('he-IL')} ₪</div></div></div>
+  <div class="grid2 mt"><div class="card"><div class="sub" style="font-size:12px;margin:0">פנייה ← שיחת מכירה</div><div style="font-size:26px;font-weight:600">${reply}%</div></div><div class="card"><div class="sub" style="font-size:12px;margin:0">הכנסות</div><div style="font-size:26px;font-weight:600;color:var(--acc)">${income.toLocaleString('he-IL')} ₪</div></div></div>
   <div class="card mt"><div style="font-weight:600;font-size:14px">שיחות מכירה לפי נישה</div>${niche}</div>
   <div class="grid2 mt">${ppl}</div>
   <p class="empty" style="margin-top:28px;font-size:13px">מחובר כ${esc(S.me.name)} · גרסה ${VERSION} · <a href="#" id="logout">יציאה</a></p>`;
@@ -234,7 +251,7 @@ function openLead(id) {
 
 function afterCall(id) {
   const l = byId(id); if (!l) return;
-  sheet(`<h2 style="font-size:22px;font-weight:800">איך הייתה השיחה עם ${esc(l.first_name || l.biz)}?</h2>
+  sheet(`<h2 style="font-size:22px;font-weight:600">איך הייתה השיחה עם ${esc(l.first_name || l.biz)}?</h2>
   <p class="sub" style="font-size:14px;margin-bottom:10px">לחיצה אחת – וממשיכים לליד הבא.</p>
   <div class="stack">
     <button class="btn primary lg" data-res="talk" data-id="${id}">שיחה מלאה – התקדמנו</button>
@@ -408,7 +425,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 9;
+const VERSION = 10;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
