@@ -224,7 +224,7 @@ function viewMsgs() {
     : `<button class="btn full mt" data-rqopen="1">🔍 בקש לידים חדשים</button>`;
   return `<div class="between"><h1>פניות</h1><span class="pill acc">${c.msg} היום</span></div>
   <p class="sub">${q.length} מחכים להודעה${S.me.role === 'sender' ? ' · בשביל דניאל' : ''}</p>
-  ${reqCard}${bar}<div class="list mt2">${top.map(l => `<div class="card"><div class="between"><div style="min-width:0"><b style="font-size:17px;font-weight:500">${esc(l.first_name || l.biz)}</b><div class="sub" style="font-size:13px">${subOf(l, S.niche !== 'all' || !bar)}</div></div></div>
+  ${reqCard}${bar}<div class="list mt2">${top.map(l => `<div class="card"><div class="between"><div style="min-width:0"><b style="font-size:17px;font-weight:500">${esc(l.first_name || l.biz)}</b><div class="sub" style="font-size:13px">${subOf(l, S.niche !== 'all' || !bar)}</div>${l.note ? `<div class="sub" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(l.note)}</div>` : ''}</div></div>
     <div class="row mt"><a class="btn primary" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח</a><button class="btn" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('') || '<p class="empty">אין לידים לשליחה. הוסיפו לידים למטה 👇</p>'}</div>
   ${S.me.role !== 'sender' ? `<details class="card mt2" id="addBox"><summary style="font-weight:500;cursor:pointer;color:var(--soft)">＋ הוספת לידים ידנית</summary>
     <p class="sub" style="font-size:13px">כל ליד בשורה: שם העסק, עיר, טלפון, אינסטגרם (אם יש). כפולים מדלגים לבד.</p>
@@ -456,7 +456,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 12;
+const VERSION = 13;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
