@@ -235,19 +235,30 @@ function afterCall(id) {
   </div>`);
 }
 
+/* iPhone ignores overflow:hidden on the page, so pin the page in place while a panel is open */
+let lockY = null;
+function lockPage() {
+  if (lockY !== null) return; lockY = scrollY;
+  Object.assign(document.body.style, { position: 'fixed', top: -lockY + 'px', left: '0', right: '0', width: '100%' });
+}
+function unlockPage() {
+  if (lockY === null) return; const y = lockY; lockY = null;
+  Object.assign(document.body.style, { position: '', top: '', left: '', right: '', width: '' }); scrollTo(0, y);
+}
 let sheetT;
 function sheet(html) {
   const w = $('#sheet'), fresh = w.hidden;
   w.innerHTML = `<div class="sheet${fresh ? ' in' : ''}" role="dialog" aria-modal="true"><div class="grab-zone"><div class="grab"></div></div>${html}</div>`;
   clearTimeout(sheetT); w.hidden = false; w.classList.remove('out'); w.style.background = '';
-  document.body.classList.add('locked'); dragSheet(w.firstElementChild);
+  lockPage(); dragSheet(w.firstElementChild);
 }
 function closeSheet(fast) {
   const w = $('#sheet'); if (w.hidden) return;
-  const done = () => { w.hidden = true; w.innerHTML = ''; w.classList.remove('out'); document.body.classList.remove('locked'); };
+  const done = () => { w.hidden = true; w.innerHTML = ''; w.classList.remove('out'); unlockPage(); };
   if (fast) return done();
   w.classList.add('out'); clearTimeout(sheetT); sheetT = setTimeout(done, 220);
 }
+$('#sheet').addEventListener('touchmove', e => { if (e.target.id === 'sheet' && e.cancelable) e.preventDefault(); }, { passive: false });
 /* swipe the panel down to close, like a real app */
 function dragSheet(el) {
   let y0 = null, dy = 0, t0 = 0, fromTop = false;
@@ -386,7 +397,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 7;
+const VERSION = 8;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
