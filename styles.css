@@ -106,3 +106,37 @@ body.locked{overflow:hidden}
 
 .seg.wide{display:flex;width:100%}
 .seg.wide button{flex:1}
+
+/* v15 – simple & big */
+html,body{font-size:17px}
+.view{padding-top:calc(var(--safe-t) + 26px)}
+body.notabs .view{padding-bottom:calc(30px + var(--safe-b))}
+h1{font-size:32px}
+h2{font-size:19px}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;margin-bottom:12px}
+.head h1{margin:0}
+.count b{font-size:34px;font-weight:600;color:var(--acc);letter-spacing:-.02em}
+.count span{font-size:18px;color:var(--mute)}
+.bar{height:10px}
+.list{gap:14px}
+.card.lead{padding:18px}
+.lt{font-size:21px;font-weight:600;line-height:1.25}
+.ls{font-size:15px;color:var(--soft);margin-top:3px}
+.ln{font-size:14px;color:var(--mute);margin-top:4px}
+.lead-open{all:unset;display:block;width:100%;cursor:pointer}
+.btn{height:52px;font-size:16px;border-radius:15px}
+.btn.lg{height:58px;font-size:18px;border-radius:16px}
+.btn.danger.on{background:var(--bad);color:#0e0e10;border-color:var(--bad)}
+.stack{display:flex;flex-direction:column;gap:10px}
+.search{width:100%;height:54px;border-radius:15px;border:1px solid var(--line2);background:var(--card);padding:0 16px;font-size:16px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:4px}
+.tile span{font-size:15px;color:var(--mute)}
+.tile b{font-size:36px;font-weight:600;letter-spacing:-.02em}
+.tile b small{font-size:17px;color:var(--mute);font-weight:500}
+.tile.acc b{color:var(--acc)}
+.pname{font-size:19px;font-weight:600;margin-bottom:6px}
+.sh-title{font-size:24px;font-weight:600;margin:0}
+.sh-label{font-size:15px;color:var(--mute);margin:22px 0 10px}
+.tabs button{font-size:13px}
+.tabs svg{width:26px;height:26px}

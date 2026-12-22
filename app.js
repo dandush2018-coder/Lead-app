@@ -17,7 +17,7 @@ const TPL = {
   clean: 'היי {שם}, מה קורה?\nאני {אני}, אני עושה פרסום באינסטגרם ובפייסבוק לעסקים, ועכשיו התחלתי לעבוד גם עם חברות ניקיון.\nיש לי רעיון איך להביא לך יותר עבודות של ניקיון אחרי שיפוץ וניקיון יסודי. בא לך שנקבע שיחה קצרה השבוע, מתי שנוח לך, ואסביר לך?'
 };
 
-const S = { me: null, leads: [], events: [], tab: 'home', stage: 'new', mineOnly: true, range: 'week', loaded: false, niche: 'all', reqs: [] };
+const S = { me: null, leads: [], events: [], tab: 'msgs', stage: 'new', mineOnly: true, range: 'week', loaded: false, niche: 'all', reqs: [] };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const digits = p => String(p || '').replace(/\D/g, '');
@@ -127,158 +127,122 @@ function msgQueue(name) { return S.leads.filter(l => l.owner === name && l.stage
 
 /* the name stored in the database stays 'שליו'; on screen and in messages it is 'שלו' */
 const nm = n => n === 'שליו' ? 'שלו' : n;
-const MY_NICHES = { 'דניאל': ['org', 'clean'], 'שליו': ['dog', 'clean'] };
+const SHORT = { org: 'מארגנות', dog: 'כלבים', clean: 'ניקיון' };
 function openRequest() {
-  const ns = MY_NICHES[S.me.name] || Object.keys(NICHE);
-  S.rq = S.rq || { niche: ns.includes(S.niche) ? S.niche : ns[0], amount: 40 };
-  sheet(`<h2 style="font-size:22px">לידים חדשים</h2>
-    <p class="sub">אחפש עסקים אמיתיים עם נייד, בלי כפולים, ואכניס לרשימה שלך. מגיעים תוך שעה בערך.</p>
-    <div class="field mt2"><label>נישה</label><div class="chips" style="flex-wrap:wrap;margin:0;padding:0">${ns.map(k => `<button class="chip ${S.rq.niche === k ? 'on' : ''}" data-rqn="${k}">${NICHE[k]}</button>`).join('')}</div></div>
-    <div class="field mt2"><label>כמה</label><div class="seg wide">${[20, 40, 60].map(n => `<button class="${S.rq.amount === n ? 'on' : ''}" data-rqa="${n}">${n}</button>`).join('')}</div></div>
-    <button class="btn primary lg full mt2" data-rqsend="1">שלח בקשה</button>`);
+  const mine = S.leads.filter(l => l.owner === S.me.name), most = Object.keys(NICHE).sort((x, y) => mine.filter(l => l.niche === y).length - mine.filter(l => l.niche === x).length)[0];
+  S.rq = S.rq || { niche: most || 'org', amount: 40 };
+  sheet(`<h2 class="sh-title">עוד לידים</h2>
+    <p class="sub">אחפש עסקים אמיתיים עם נייד ואכניס לרשימה שלך. מגיעים תוך שעה בערך.</p>
+    <div class="stack mt2">${Object.keys(NICHE).map(k => `<button class="btn lg ${S.rq.niche === k ? 'primary' : ''}" data-rqn="${k}">${NICHE[k]}</button>`).join('')}</div>
+    <div class="seg wide mt2">${[20, 40, 60].map(n => `<button class="${S.rq.amount === n ? 'on' : ''}" data-rqa="${n}">${n} לידים</button>`).join('')}</div>
+    <button class="btn primary lg full mt2" data-rqsend="1">חפש לי</button>`);
 }
-/* niche filter – only shows when there is more than one niche in the list */
-function nicheBar(pool) {
-  const have = Object.keys(NICHE).filter(k => pool.some(l => l.niche === k));
-  if (have.length < 2) { S.niche = 'all'; return ''; }
-  if (S.niche !== 'all' && !have.includes(S.niche)) S.niche = 'all';
-  const short = { org: 'מארגנות', dog: 'כלבים', clean: 'ניקיון' };
-  return `<div class="seg wide mt">${[['all', 'הכל'], ...have.map(k => [k, short[k]])].map(([k, v]) => `<button class="${S.niche === k ? 'on' : ''}" data-niche="${k}">${v}</button>`).join('')}</div>`;
-}
-const byNiche = list => S.niche === 'all' ? list : list.filter(l => l.niche === S.niche);
+
 /* ---------- views ---------- */
 function render() {
   if (!S.me) return;
   const vw = $('#view'); vw.classList.remove('swap'); void vw.offsetWidth; if (S.lastTab !== S.tab) { vw.classList.add('swap'); S.lastTab = S.tab; }
-  const tabs = $('#tabs'); tabs.hidden = false;
-  const allowed = S.me.role === 'sender' ? ['msgs'] : ['home', 'board', 'msgs', 'reports'];
+  const tabs = $('#tabs'), sender = S.me.role === 'sender';
+  const allowed = sender ? ['msgs'] : ['msgs', 'calls', 'sum'];
   if (!allowed.includes(S.tab)) S.tab = allowed[0];
-  tabs.querySelectorAll('button').forEach(b => { b.hidden = !allowed.includes(b.dataset.tab); b.classList.toggle('on', b.dataset.tab === S.tab); });
-  if (!S.loaded) { $('#view').innerHTML = '<p class="empty">טוען…</p>'; return; }
+  tabs.hidden = sender; document.body.classList.toggle('notabs', sender);
+  tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
+  if (!S.loaded) { vw.innerHTML = '<p class="empty">טוען…</p>'; return; }
   const a = document.activeElement;
-  if (a && $('#view').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { S.dirty = true; return; }
+  if (a && vw.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { S.dirty = true; return; }
   S.dirty = false;
-  const v = { home: viewHome, board: viewBoard, msgs: viewMsgs, reports: viewReports }[S.tab]();
-  $('#view').innerHTML = v;
-  const det = $('#addBox'); if (det) { det.open = !!S.addOpen; det.ontoggle = () => S.addOpen = det.open; }
-}
-
-function leadCard(l, big) {
-  return `<div class="card mt">
-    <button class="between" data-open="${l.id}" style="all:unset;display:flex;justify-content:space-between;width:100%;gap:8px;cursor:pointer">
-      <div style="display:flex;flex-direction:column;gap:2px;min-width:0"><b style="font-size:18px;font-weight:500">${esc(l.first_name || l.biz)}</b><span class="sub" style="font-size:14px">${subOf(l)}</span></div>
-      <span class="pill line" style="align-self:flex-start">${esc(STAGE_NAME[l.stage])}</span>
-    </button>
-    <div class="row mt">
-      <a class="btn primary" style="flex:1" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר</a>
-      <a class="btn" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener">וואטסאפ</a>
-      ${l.ig ? `<a class="btn icon" href="${esc(igUrl(l.ig))}" target="_blank" rel="noopener" aria-label="אינסטגרם">${ICON.ig}</a>` : ''}
-    </div></div>`;
+  vw.innerHTML = { msgs: viewMsgs, calls: viewCalls, sum: viewSum }[S.tab]();
 }
 function igUrl(v) { v = String(v || '').trim(); const h = v.replace(/^@/, '').replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, '').split(/[/?\s]/)[0]; return /^[\w.]{1,30}$/.test(h) ? 'https://www.instagram.com/' + h + '/' : ''; }
-function webUrl(v) { v = String(v || '').trim(); if (!v) return ''; if (!/^https?:\/\//i.test(v)) v = 'https://' + v; return /^https:\/\//i.test(v) || /^http:\/\//i.test(v) ? v : ''; }
-
-function viewHome() {
-  const n = S.me.name, c = counts(n, today()), y = counts(n, daysAgo(1), daysAgo(1));
-  const ws = weekStart(), me = points(counts(n, ws));
-  const other = n === 'דניאל' ? 'שליו' : 'דניאל', them = points(counts(other, ws));
-  const max = Math.max(me, them, 1), lead = me === them ? 'שוויון' : nm(me > them ? n : other) + ' +' + Math.abs(me - them);
-  const next = callQueue(n)[0]; const st = streak(n);
-  return `<div class="between"><span class="date">${hebDate()}</span>${st > 1 ? `<span class="pill acc">רצף: ${st} ימים</span>` : ''}</div>
-  <h1>${greet()}, ${esc(nm(n))}</h1>
-  <p class="sub">אתמול: ${y.msg} פניות, ${y.call} שיחות${y.sales ? `, ${y.sales} שיחות מכירה` : ''}.</p>
-  <div class="card mt2">
-    <div class="between" style="align-items:flex-end"><div><div class="sub" style="font-size:13px;margin:0">פניות היום</div><div class="big">${c.msg}</div></div><span class="sub" style="font-size:14px">מתוך ${GOALS.msg}</span></div>
-    <div class="bar mt"><i style="width:${Math.min(100, c.msg / GOALS.msg * 100)}%"></i></div>
-    <div class="grid3 mt">
-      <div class="mini"><div class="l">שיחות</div><div class="v">${c.call}<small>/${GOALS.call}</small></div></div>
-      <div class="mini"><div class="l">שיחות מלאות</div><div class="v">${c.talk}</div></div>
-      <div class="mini"><div class="l">שיחות מכירה</div><div class="v" style="color:var(--acc)">${c.sales}</div></div>
-    </div></div>
-  <div class="card mt stack">
-    <div class="between" style="font-size:14px;font-weight:600"><span>מי מוביל השבוע</span><span style="color:var(--acc)">${esc(lead)}</span></div>
-    <div class="race"><span>${esc(nm(n))}</span><div class="bar"><i style="width:${me / max * 100}%"></i></div><b>${me}</b></div>
-    <div class="race"><span>${esc(nm(other))}</span><div class="bar"><i style="width:${them / max * 100}%;background:#6a6a70"></i></div><b>${them}</b></div>
-  </div>`;
-}
-
-function viewBoard() {
-  const base = S.mineOnly ? S.leads.filter(l => l.owner === S.me.name) : S.leads;
-  const bar = nicheBar(base), pool = byNiche(base);
-  const chips = STAGES.map(([k, v]) => `<button class="chip ${S.stage === k ? 'on' : ''}" data-stage="${k}">${v} <small>${pool.filter(l => l.stage === k).length}</small></button>`).join('');
-  const list = pool.filter(l => l.stage === S.stage).sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || '')).slice(0, 150);
-  return `<div class="between"><h1>לוח</h1><div class="seg"><button class="${S.mineOnly ? 'on' : ''}" data-mine="1">שלי</button><button class="${S.mineOnly ? '' : 'on'}" data-mine="0">כולם</button></div></div>
-  ${bar}<div class="chips mt2">${chips}</div>
-  <div class="list mt">${list.map(l => `<button class="leadrow" data-open="${l.id}"><span class="av">${esc((l.first_name || l.biz || '?').trim()[0])}</span><span class="lr-main"><b>${esc(l.first_name || l.biz)}</b><span>${esc(l.first_name ? l.biz : NICHE[l.niche] || '')}${l.city ? ' · ' + esc(l.city) : ''}</span></span><span class="lr-side">${S.mineOnly ? ago(l.updated_at) : esc(nm(l.owner))}</span></button>`).join('') || '<p class="empty">אין כאן לידים</p>'}</div>`;
-}
+const title = l => esc(l.first_name || l.biz);
+const line2 = l => [l.first_name ? l.biz : null, l.city, SHORT[l.niche]].filter(Boolean).map(esc).join(' · ');
+const head = (name, done, goal) => `<div class="head"><h1>${name}</h1><div class="count"><b>${done}</b><span>/${goal}</span></div></div>
+  <div class="bar"><i style="width:${Math.min(100, done / goal * 100)}%"></i></div>`;
 
 function fillTpl(l) { return (TPL[l.niche] || TPL.org).replace('{אני}', nm(l.owner)).replace('{שם}', (l.first_name || '').trim()).replace(/היי\s*,/, 'היי,'); }
-function viewMsgs() {
-  const owner = myName(), all = msgQueue(owner), bar = nicheBar(all), q = byNiche(all), c = counts(owner, today());
-  const top = q.slice(0, 30);
+function reqBlock(owner, few) {
+  if (S.me.role === 'sender') return '';
   const open = (S.reqs || []).filter(r => r.owner === owner && (r.status === 'pending' || r.status === 'working'));
-  const reqCard = S.me.role === 'sender' ? '' : open.length
-    ? open.map(r => `<div class="card mt between"><div><b style="font-weight:500">🔍 מחפש ${r.amount} לידים · ${({ org: "מארגנות", dog: "כלבים", clean: "ניקיון" })[r.niche]}</b><div class="sub" style="font-size:13px">${r.status === 'working' ? 'החיפוש רץ עכשיו' : 'יגיעו תוך שעה בערך'}</div></div>${r.status === 'pending' ? `<button class="btn" style="height:38px" data-rqcancel="${r.id}">ביטול</button>` : ''}</div>`).join('')
-    : `<button class="btn full mt" data-rqopen="1">🔍 בקש לידים חדשים</button>`;
-  return `<div class="between"><h1>פניות</h1><span class="pill acc">${c.msg} היום</span></div>
-  <p class="sub">${q.length} מחכים להודעה${S.me.role === 'sender' ? ' · בשביל דניאל' : ''}</p>
-  ${reqCard}${bar}<div class="list mt2">${top.map(l => `<div class="card"><div class="between"><div style="min-width:0"><b style="font-size:17px;font-weight:500">${esc(l.first_name || l.biz)}</b><div class="sub" style="font-size:13px">${subOf(l, S.niche !== 'all' || !bar)}</div>${l.note ? `<div class="sub" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(l.note)}</div>` : ''}</div></div>
-    <div class="row mt"><a class="btn primary" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח</a><button class="btn" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('') || '<p class="empty">אין לידים לשליחה. הוסיפו לידים למטה 👇</p>'}</div>
-  ${S.me.role !== 'sender' ? `<details class="card mt2" id="addBox"><summary style="font-weight:500;cursor:pointer;color:var(--soft)">＋ הוספת לידים ידנית</summary>
-    <p class="sub" style="font-size:13px">כל ליד בשורה: שם העסק, עיר, טלפון, אינסטגרם (אם יש). כפולים מדלגים לבד.</p>
-    <select id="addNiche" class="mt">${Object.entries(NICHE).map(([k, v]) => `<option value="${k}" ${S.niche === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
-    <textarea id="addText" class="mt" rows="5" placeholder="אילוף בכיף, חולון, 050-1234567, @ilufbekef"></textarea>
-    <button class="btn primary full mt" data-add="1">הוסף לרשימה שלי</button></details>` : ''}`;
+  if (open.length) return open.map(r => `<div class="card mt2 between"><div><b>🔍 מחפש ${r.amount} לידים · ${SHORT[r.niche]}</b><div class="sub">${r.status === 'working' ? 'החיפוש רץ עכשיו' : 'יגיעו תוך שעה בערך'}</div></div>${r.status === 'pending' ? `<button class="btn" data-rqcancel="${r.id}">ביטול</button>` : ''}</div>`).join('');
+  return `<button class="btn ${few ? 'primary' : ''} lg full mt2" data-rqopen="1">🔍 עוד לידים</button>`;
+}
+function viewMsgs() {
+  const owner = myName(), q = msgQueue(owner), c = counts(owner, today());
+  const cards = q.slice(0, 30).map(l => `<div class="card lead">
+      <div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div>${l.note ? `<div class="ln">${esc(l.note)}</div>` : ''}
+      <div class="row mt"><a class="btn primary lg" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח</a><button class="btn lg" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('');
+  return `${head('הודעות', c.msg, GOALS.msg)}
+  ${q.length < 25 ? reqBlock(owner, true) : ''}
+  <div class="list mt2">${cards || '<p class="empty">אין לידים לשליחה כרגע</p>'}</div>
+  ${q.length >= 25 ? reqBlock(owner, false) : ''}`;
 }
 
-function viewReports() {
-  const from = S.range === 'week' ? weekStart() : daysAgo(29);
-  const ev = S.events.filter(e => e.day >= from);
-  const sum = { msg: 0, call: 0, talk: 0, sales: 0, won: 0 };
-  for (const n of ['דניאל', 'שליו']) { const c = counts(n, from); for (const k in sum) sum[k] += c[k]; }
-  const max = Math.max(sum.msg, sum.call, 1);
-  const row = (lab, v) => `<div class="race"><span>${lab}</span><div class="bar"><i style="width:${Math.max(v ? 2 : 0, v / max * 100)}%"></i></div><b>${v}</b></div>`;
-  const reply = sum.msg ? (sum.sales / sum.msg * 100).toFixed(1) : '0';
-  const income = S.leads.filter(l => l.stage === 'won' && l.deal_amount && ilDay(l.updated_at) >= from).reduce((a, l) => a + +l.deal_amount, 0);
-  const niche = Object.entries(NICHE).map(([k, v]) => { const n = ev.filter(e => (e.result === 'booked' || e.result === 'sales') && byId(e.lead_id)?.niche === k).length; return `<div class="kv"><span>${v}</span><b>${n}</b></div>`; }).join('');
-  const ppl = ['דניאל', 'שליו'].map(n => { const c = counts(n, from); return `<div class="card"><b>${nm(n)}</b><div class="kv"><span>פניות</span><b>${c.msg}</b></div><div class="kv"><span>שיחות</span><b>${c.call}</b></div><div class="kv"><span>שיחות מלאות</span><b>${c.talk}</b></div><div class="kv"><span>שיחות מכירה</span><b>${c.sales}</b></div><div class="kv"><span>סגירות</span><b>${c.won}</b></div></div>`; }).join('');
-  return `<div class="between"><h1>דוחות</h1><div class="seg"><button class="${S.range === 'week' ? 'on' : ''}" data-range="week">שבוע</button><button class="${S.range === 'month' ? 'on' : ''}" data-range="month">חודש</button></div></div>
-  <div class="card mt2"><div style="font-weight:600;font-size:14px;margin-bottom:14px">הדרך ללקוח – ${S.range === 'week' ? 'השבוע' : '30 יום'}</div>
-  <div class="funnel">${row('פניות', sum.msg)}${row('שיחות', sum.call)}${row('שיחות מלאות', sum.talk)}${row('שיחות מכירה', sum.sales)}${row('סגרנו', sum.won)}</div></div>
-  <div class="grid2 mt"><div class="card"><div class="sub" style="font-size:12px;margin:0">פנייה ← שיחת מכירה</div><div style="font-size:26px;font-weight:600">${reply}%</div></div><div class="card"><div class="sub" style="font-size:12px;margin:0">הכנסות</div><div style="font-size:26px;font-weight:600;color:var(--acc)">${income.toLocaleString('he-IL')} ₪</div></div></div>
-  <div class="card mt"><div style="font-weight:600;font-size:14px">שיחות מכירה לפי נישה</div>${niche}</div>
-  <div class="grid2 mt">${ppl}</div>
+function callStatus(l) {
+  if (l.stage === 'called') return `לא ענה${l.attempts > 1 ? ` · ${l.attempts} ניסיונות` : ''}`;
+  if (l.stage === 'contacted') return `קיבל הודעה ${ago(l.last_msg_at) || ''} · לא ענה`;
+  return l.no_whatsapp ? 'אין וואטסאפ – רק בטלפון' : 'עוד לא קיבל הודעה';
+}
+function callCards(list) {
+  return list.map(l => `<div class="card lead"><button class="lead-open" data-open="${l.id}"><div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div><div class="ln">${esc(callStatus(l))}</div></button>
+    <a class="btn primary lg full mt" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר</a></div>`).join('');
+}
+function searchRows() {
+  const t = (S.q || '').trim(); if (!t) return '';
+  const d = digits(t), hits = S.leads.filter(l => (l.biz || '').includes(t) || (l.first_name || '').includes(t) || (l.city || '').includes(t) || (d.length >= 3 && digits(l.phone).includes(d))).slice(0, 20);
+  return hits.map(l => `<button class="leadrow" data-open="${l.id}"><span class="lr-main"><b>${title(l)}</b><span>${line2(l)}</span></span><span class="lr-side">${esc(STAGE_NAME[l.stage])}</span></button>`).join('') || '<p class="empty">לא נמצא</p>';
+}
+function viewCalls() {
+  const n = S.me.name, c = counts(n, today()), q = callQueue(n).filter(l => l.stage !== 'new' || l.no_whatsapp || !msgQueue(n).length);
+  return `${head('שיחות', c.call, GOALS.call)}
+  <input type="search" id="q" class="mt2 search" placeholder="🔎 מישהו ענה? חפש לפי שם או טלפון" value="${esc(S.q || '')}" autocomplete="off">
+  <div id="res" class="list mt">${searchRows()}</div>
+  <div id="queue" class="list mt" ${S.q ? 'hidden' : ''}>${callCards(q.slice(0, 30)) || '<p class="empty">אין למי להתקשר כרגע ✨</p>'}</div>`;
+}
+
+function viewSum() {
+  const n = S.me.name, c = counts(n, today()), ws = weekStart();
+  const box = (lab, v, goal, acc) => `<div class="tile${acc ? ' acc' : ''}"><span>${lab}</span><b>${v}${goal ? `<small>/${goal}</small>` : ''}</b></div>`;
+  const other = n === 'דניאל' ? 'שליו' : 'דניאל';
+  const person = who => { const w = counts(who, ws); return `<div class="card"><div class="pname">${esc(nm(who))}</div>
+    <div class="kv"><span>הודעות</span><b>${w.msg}</b></div><div class="kv"><span>שיחות</span><b>${w.call}</b></div><div class="kv"><span>שיחות מכירה</span><b>${w.sales}</b></div><div class="kv"><span>סגירות</span><b>${w.won}</b></div></div>`; };
+  const income = S.leads.filter(l => l.stage === 'won' && l.deal_amount && ilDay(l.updated_at) >= ws).reduce((a, l) => a + +l.deal_amount, 0);
+  return `<div class="date">${hebDate()}</div><h1>${greet()}, ${esc(nm(n))}</h1>
+  <h2 class="mt2">היום</h2>
+  <div class="tiles mt">${box('הודעות', c.msg, GOALS.msg)}${box('שיחות', c.call, GOALS.call)}${box('שיחות מכירה', c.sales, 0, true)}${box('סגירות', c.won, 0, true)}</div>
+  <h2 class="mt2">השבוע</h2>
+  <div class="grid2 mt">${person(n)}${person(other)}</div>
+  ${income ? `<div class="card mt between"><span>הכנסות השבוע</span><b style="color:var(--acc);font-size:22px">${income.toLocaleString('he-IL')} ₪</b></div>` : ''}
   <p class="empty" style="margin-top:28px;font-size:13px">מחובר כ${esc(nm(S.me.name))} · גרסה ${VERSION} · <a href="#" id="logout">יציאה</a></p>`;
 }
 
 /* ---------- lead sheet ---------- */
 function openLead(id) {
   const l = byId(id); if (!l) return;
-  const links = [l.ig && igUrl(l.ig) ? `<a class="btn" href="${esc(igUrl(l.ig))}" target="_blank" rel="noopener">${ICON.ig}אינסטגרם</a>` : '', l.site && webUrl(l.site) ? `<a class="btn" href="${esc(webUrl(l.site))}" target="_blank" rel="noopener">${ICON.web}אתר</a>` : '',
-    `<a class="btn" href="https://www.google.com/search?q=${encodeURIComponent(l.biz + ' ' + (l.city || ''))}" target="_blank" rel="noopener">${ICON.web}גוגל</a>`].join('');
-  sheet(`<span class="date">${esc(NICHE[l.niche] || '')}${l.city ? ' · ' + esc(l.city) : ''}</span>
-  <h1>${esc(l.first_name || l.biz)}</h1><div style="color:var(--soft)">${esc(l.first_name ? l.biz : '')}</div>
-  ${l.first_name ? '' : `<div class="row mt"><input type="text" id="fname" placeholder="שם פרטי של בעל העסק"><button class="btn" data-fname="${l.id}">שמור</button></div>`}
-  <div class="row mt" style="flex-wrap:wrap">${links}</div>
-  <a class="btn primary lg full mt" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר · <span dir="ltr">${esc(l.phone)}</span></a>
-  <div class="row mt">${l.stage === 'new' && !l.no_whatsapp ? `<a class="btn" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">שלח פנייה</a>` : ''}<a class="btn" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener">צ'אט בוואטסאפ</a></div>
-  ${l.stage === 'contacted' ? `<button class="btn full mt" style="border-color:var(--acc);color:var(--acc)" data-booked="${l.id}">ענה להודעה – נקבעה שיחת מכירה</button>` : ''}
-  <div class="field mt2"><label>שלב</label><div class="chips" style="flex-wrap:wrap;margin:0;padding:0">${STAGES.map(([k, v]) => `<button class="chip ${l.stage === k ? 'on' : ''}" data-setstage="${k}" data-id="${l.id}">${v}</button>`).join('')}</div></div>
+  const canMsg = l.stage === 'new' && !l.no_whatsapp;
+  sheet(`<div class="lt" style="font-size:26px">${title(l)}</div><div class="ls">${line2(l)}</div>
+  <div class="ln">${esc(STAGE_NAME[l.stage])}${l.note ? ' · ' + esc(l.note) : ''}</div>
+  <a class="btn primary lg full mt2" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר · <span dir="ltr">${esc(l.phone)}</span></a>
+  <div class="row mt">${canMsg ? `<a class="btn lg" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח הודעה</a>` : `<a class="btn lg" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener">${ICON.wa}וואטסאפ</a>`}
+    <a class="btn lg" style="flex:1" href="https://www.google.com/search?q=${encodeURIComponent(l.biz + ' ' + (l.city || ''))}" target="_blank" rel="noopener">${ICON.web}גוגל</a></div>
+  <div class="sh-label">מה קרה?</div>
+  <div class="stack">
+    <button class="btn lg ${l.stage === 'sales' ? 'primary' : ''}" data-setstage="sales" data-id="${l.id}">📅 קבענו שיחת מכירה</button>
+    <button class="btn lg ${l.stage === 'won' ? 'primary' : ''}" data-setstage="won" data-id="${l.id}">🎉 סגרנו עסקה</button>
+    <button class="btn lg danger ${l.stage === 'lost' ? 'on' : ''}" data-setstage="lost" data-id="${l.id}">לא רלוונטי</button>
+  </div>
   ${l.stage === 'won' ? `<div class="field mt"><label for="deal">סכום העסקה (₪)</label><input type="number" id="deal" inputmode="numeric" value="${esc(l.deal_amount ?? '')}" data-deal="${l.id}"></div>` : ''}
-  <div class="field mt"><label for="note">הערה</label><textarea id="note" data-note="${l.id}" placeholder="למשל: עובד לבד, רוב הלקוחות מהמלצות">${esc(l.note || '')}</textarea></div>
-  <div class="card mt" style="padding:4px 14px"><div class="kv"><span>אחראי</span><b>${esc(nm(l.owner))}</b></div><div class="kv"><span>ניסיונות חיוג</span><b>${l.attempts || 0}</b></div><div class="kv"><span>טלפון</span><b dir="ltr">${esc(l.phone)}</b></div></div>`);
+  <div class="field mt"><label for="note">הערה</label><textarea id="note" rows="2" data-note="${l.id}" placeholder="משהו לזכור על הליד">${esc(l.note || '')}</textarea></div>`);
 }
 
 function afterCall(id) {
   const l = byId(id); if (!l) return;
-  sheet(`<h2 style="font-size:22px;font-weight:600">איך הייתה השיחה עם ${esc(l.first_name || l.biz)}?</h2>
-  <p class="sub" style="font-size:14px;margin-bottom:10px">לחיצה אחת – וממשיכים לליד הבא.</p>
-  <div class="stack">
-    <button class="btn primary lg" data-res="talk" data-id="${id}">שיחה מלאה – התקדמנו</button>
+  sheet(`<h2 class="sh-title">איך הלך עם ${title(l)}?</h2>
+  <div class="stack mt2">
+    <button class="btn primary lg" data-res="sales" data-id="${id}">📅 קבענו שיחת מכירה</button>
+    <button class="btn lg" data-res="talk" data-id="${id}">דיברנו, לא נקבע</button>
     <button class="btn lg" data-res="noans" data-id="${id}">לא ענה</button>
-    <button class="btn lg" data-res="callback" data-id="${id}">ביקש שאחזור אליו</button>
     <button class="btn lg danger" data-res="no" data-id="${id}">לא רלוונטי</button>
-    <button class="btn" style="border:0;color:var(--mute)" data-close="1">עוד לא התקשרתי – סגור</button>
+    <button class="btn" style="border:0;color:var(--mute)" data-close="1">עוד לא התקשרתי</button>
   </div>`);
 }
 
@@ -340,8 +304,8 @@ function celebrate() { const d = document.createElement('div'); d.className = 'c
 
 /* ---------- actions ---------- */
 const RES = {
-  talk: { stage: 'talk', label: 'שיחה מלאה' }, noans: { stage: 'called', label: 'לא ענה' },
-  callback: { stage: 'called', label: 'יחזור אליו' }, no: { stage: 'lost', label: 'לא רלוונטי' }
+  sales: { stage: 'sales', label: 'נקבעה שיחת מכירה', ev: 'talk' }, talk: { stage: 'talk', label: 'דיברנו' },
+  noans: { stage: 'called', label: 'לא ענה' }, no: { stage: 'lost', label: 'לא רלוונטי' }
 };
 let pendingCall = null;
 document.addEventListener('click', async e => {
@@ -370,20 +334,25 @@ document.addEventListener('click', async e => {
   if (d.close) { closeSheet(); return; }
   if (d.res) {
     const l = byId(d.id), r = RES[d.res]; closeSheet();
-    await act(l, { stage: r.stage, attempts: (l.attempts || 0) + 1, last_call_at: new Date().toISOString() }, 'call', d.res, r.label);
-    if (d.res === 'talk') celebrate(); return;
+    await act(l, { stage: r.stage, attempts: (l.attempts || 0) + 1, last_call_at: new Date().toISOString() }, 'call', r.ev || d.res, r.label);
+    if (d.res === 'sales') { try { const id = await logEvent(l, 'stage', 'sales'); S.events.push({ id, lead_id: l.id, kind: 'stage', result: 'sales', by_user: S.me.name, for_owner: l.owner, day: today(), at: new Date().toISOString() }); render(); } catch (_) {} celebrate(); }
+    return;
   }
   if (d.booked) { const l = byId(d.booked); closeSheet(); await act(l, { stage: 'sales' }, 'msg', 'booked', 'נקבעה שיחת מכירה'); celebrate(); return; }
   if (d.setstage) {
     const l = byId(d.id), s = d.setstage; if (l.stage === s) return;
     if (s === 'new') { const gone = S.events.filter(e => e.lead_id === l.id && e.kind === 'msg' && e.result === 'sent'); S.events = S.events.filter(e => !gone.includes(e)); await sb.from('events').delete().eq('lead_id', l.id).eq('kind', 'msg').eq('result', 'sent'); }
     const res = s === 'won' ? 'won' : s === 'sales' ? 'sales' : s === 'lost' ? 'lost' : null;
-    await act(l, { stage: s }, res ? 'stage' : null, res, 'עבר ל' + STAGE_NAME[s]);
+    await act(l, { stage: s }, res ? 'stage' : null, res, { sales: 'נקבעה שיחת מכירה', won: 'סגרתם! 🎉', lost: 'סומן לא רלוונטי' }[s] || 'עודכן');
     if (s === 'won' || s === 'sales') celebrate();
-    openLead(l.id); return;
+    if (s === 'won') openLead(l.id); else closeSheet(); return;
   }
   if (d.fname) { const v = $('#fname').value.trim(); if (!v) return; const l = byId(d.fname); await act(l, { first_name: v }, null, null, 'השם נשמר'); openLead(l.id); return; }
   if (d.add) { addLeads(); return; }
+});
+document.addEventListener('input', e => {
+  if (e.target.id !== 'q') return;
+  S.q = e.target.value; $('#res').innerHTML = searchRows(); $('#queue').hidden = !!S.q.trim();
 });
 document.addEventListener('focusout', () => setTimeout(() => { if (S.dirty) render(); }, 50));
 document.addEventListener('change', async e => {
@@ -448,13 +417,13 @@ async function boot(session) {
   if (!session) return viewLogin();
   const { data, error } = await sb.from('members').select('*').ilike('email', session.user.email).maybeSingle();
   if (error || !data) { viewLogin(`המייל ${session.user.email} עוד לא מורשה. תבקש מדניאל להוסיף אותו.`); await sb.auth.signOut(); return; }
-  S.me = data; S.tab = data.role === 'sender' ? 'msgs' : 'home'; render(); await loadAll(); subscribe();
+  S.me = data; S.tab = 'msgs'; render(); await loadAll(); subscribe();
 }
 let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 14;
+const VERSION = 15;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
