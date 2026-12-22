@@ -175,9 +175,8 @@ function viewMsgs() {
       <div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div>${l.note ? `<div class="ln">${esc(l.note)}</div>` : ''}
       <div class="row mt"><a class="btn primary lg" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח</a><button class="btn lg" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('');
   return `${head('הודעות', c.msg, GOALS.msg, `${q.length} עסקים שעוד לא קיבלו הודעה`)}
-  ${q.length < 25 ? reqBlock(owner, true) : ''}
-  <div class="list mt2">${cards || '<p class="empty">אין לידים לשליחה כרגע</p>'}</div>
-  ${q.length >= 25 ? reqBlock(owner, false) : ''}`;
+  ${reqBlock(owner, q.length < 25)}
+  <div class="list mt2">${cards || '<p class="empty">אין לידים לשליחה כרגע</p>'}</div>`;
 }
 
 function callStatus(l) {
@@ -427,7 +426,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 16;
+const VERSION = 17;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
