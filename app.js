@@ -17,7 +17,7 @@ const TPL = {
   clean: 'היי {שם}, מה קורה?\nאני {אני}, אני עושה פרסום באינסטגרם ובפייסבוק לעסקים, ועכשיו התחלתי לעבוד גם עם חברות ניקיון.\nיש לי רעיון איך להביא לך יותר עבודות של ניקיון אחרי שיפוץ וניקיון יסודי. בא לך שנקבע שיחה קצרה השבוע, מתי שנוח לך, ואסביר לך?'
 };
 
-const S = { me: null, leads: [], events: [], tab: 'home', stage: 'new', mineOnly: true, range: 'week', loaded: false, niche: 'all' };
+const S = { me: null, leads: [], events: [], tab: 'home', stage: 'new', mineOnly: true, range: 'week', loaded: false, niche: 'all', reqs: [] };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const digits = p => String(p || '').replace(/\D/g, '');
@@ -49,8 +49,9 @@ async function fetchAll(make) {
 async function loadAll() {
   const [l, e] = await Promise.all([
     fetchAll(() => sb.from('leads').select('*').order('created_at', { ascending: true }).order('id')),
-    fetchAll(() => sb.from('events').select('*').gte('day', daysAgo(40)).order('at').order('id'))
-  ]);
+    fetchAll(() => sb.from('events').select('*').gte('day', daysAgo(40)).order('at').order('id')),
+    sb.from('lead_requests').select('*').gte('created_at', new Date(Date.now() - 7 * 864e5).toISOString()).order('created_at')
+  ]).then(([a, b, r]) => { if (!r.error) S.reqs = r.data || []; return [a, b]; });
   if (l.error) { $('#view').innerHTML = `<p class="empty">שגיאה בטעינה: ${esc(l.error.message)}<br><br><button class="btn" onclick="location.reload()">נסה שוב</button></p>`; return; }
   S.leads = l.data; S.events = e.data || []; S.loaded = true; render();
 }
@@ -66,6 +67,11 @@ function applyChange(list, p) {
 function subscribe() {
   sb.channel('all').on('postgres_changes', { event: '*', schema: 'public', table: 'leads' }, p => applyChange('leads', p))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'events' }, p => applyChange('events', p))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'lead_requests' }, p => {
+      const r = p.new; if (r && r.status === 'done' && r.owner === S.me.name) toast(`✓ נוספו ${r.added || 0} לידים חדשים`);
+      if (r && r.status === 'failed' && r.owner === S.me.name) toast('החיפוש לא הצליח, נסה שוב מאוחר יותר');
+      applyChange('reqs', p);
+    })
     .subscribe(st => { if (st === 'SUBSCRIBED' && S.loaded) liveReload(); });
   // after the phone was asleep or the app was in the background a while, refresh everything once
   let hiddenAt = 0;
@@ -119,6 +125,16 @@ function callQueue(name) {
 }
 function msgQueue(name) { return S.leads.filter(l => l.owner === name && l.stage === 'new' && !l.no_whatsapp); }
 
+const MY_NICHES = { 'דניאל': ['org', 'clean'], 'שליו': ['dog', 'clean'] };
+function openRequest() {
+  const ns = MY_NICHES[S.me.name] || Object.keys(NICHE);
+  S.rq = S.rq || { niche: ns.includes(S.niche) ? S.niche : ns[0], amount: 40 };
+  sheet(`<h2 style="font-size:22px">לידים חדשים</h2>
+    <p class="sub">אחפש עסקים אמיתיים עם נייד, בלי כפולים, ואכניס לרשימה שלך. מגיעים תוך שעה בערך.</p>
+    <div class="field mt2"><label>נישה</label><div class="chips" style="flex-wrap:wrap;margin:0;padding:0">${ns.map(k => `<button class="chip ${S.rq.niche === k ? 'on' : ''}" data-rqn="${k}">${NICHE[k]}</button>`).join('')}</div></div>
+    <div class="field mt2"><label>כמה</label><div class="seg wide">${[20, 40, 60].map(n => `<button class="${S.rq.amount === n ? 'on' : ''}" data-rqa="${n}">${n}</button>`).join('')}</div></div>
+    <button class="btn primary lg full mt2" data-rqsend="1">שלח בקשה</button>`);
+}
 /* niche filter – only shows when there is more than one niche in the list */
 function nicheBar(pool) {
   const have = Object.keys(NICHE).filter(k => pool.some(l => l.niche === k));
@@ -200,9 +216,13 @@ function fillTpl(l) { return (TPL[l.niche] || TPL.org).replace('{אני}', l.own
 function viewMsgs() {
   const owner = myName(), all = msgQueue(owner), bar = nicheBar(all), q = byNiche(all), c = counts(owner, today());
   const top = q.slice(0, 30);
+  const open = (S.reqs || []).filter(r => r.owner === owner && (r.status === 'pending' || r.status === 'working'));
+  const reqCard = S.me.role === 'sender' ? '' : open.length
+    ? open.map(r => `<div class="card mt between"><div><b style="font-weight:500">🔍 מחפש ${r.amount} לידים · ${({ org: "מארגנות", dog: "כלבים", clean: "ניקיון" })[r.niche]}</b><div class="sub" style="font-size:13px">${r.status === 'working' ? 'החיפוש רץ עכשיו' : 'יגיעו תוך שעה בערך'}</div></div>${r.status === 'pending' ? `<button class="btn" style="height:38px" data-rqcancel="${r.id}">ביטול</button>` : ''}</div>`).join('')
+    : `<button class="btn full mt" data-rqopen="1">🔍 בקש לידים חדשים</button>`;
   return `<div class="between"><h1>פניות</h1><span class="pill acc">${c.msg} היום</span></div>
   <p class="sub">${q.length} מחכים להודעה${S.me.role === 'sender' ? ' · בשביל דניאל' : ''}</p>
-  ${bar}<div class="list mt2">${top.map(l => `<div class="card"><div class="between"><div style="min-width:0"><b style="font-size:17px;font-weight:500">${esc(l.first_name || l.biz)}</b><div class="sub" style="font-size:13px">${subOf(l, S.niche !== 'all' || !bar)}</div></div></div>
+  ${reqCard}${bar}<div class="list mt2">${top.map(l => `<div class="card"><div class="between"><div style="min-width:0"><b style="font-size:17px;font-weight:500">${esc(l.first_name || l.biz)}</b><div class="sub" style="font-size:13px">${subOf(l, S.niche !== 'all' || !bar)}</div></div></div>
     <div class="row mt"><a class="btn primary" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח</a><button class="btn" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('') || '<p class="empty">אין לידים לשליחה. הוסיפו לידים למטה 👇</p>'}</div>
   ${S.me.role !== 'sender' ? `<details class="card mt2" id="addBox"><summary style="font-weight:500;cursor:pointer;color:var(--soft)">＋ הוספת לידים ידנית</summary>
     <p class="sub" style="font-size:13px">כל ליד בשורה: שם העסק, עיר, טלפון, אינסטגרם (אם יש). כפולים מדלגים לבד.</p>
@@ -325,12 +345,21 @@ const RES = {
 };
 let pendingCall = null;
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-tab],[data-tab-go],[data-niche],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add]');
+  const t = e.target.closest('[data-tab],[data-tab-go],[data-niche],[data-rqopen],[data-rqn],[data-rqa],[data-rqsend],[data-rqcancel],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add]');
   if (e.target.id === 'logout') { e.preventDefault(); await sb.auth.signOut(); location.reload(); return; }
   if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
   const d = t.dataset;
   if (d.tab || d.tabGo) { e.preventDefault(); S.tab = d.tab || d.tabGo; scrollTo(0, 0); render(); return; }
   if (d.niche) { S.niche = d.niche; render(); return; }
+  if (d.rqopen) { openRequest(); return; }
+  if (d.rqn) { S.rq.niche = d.rqn; openRequest(); return; }
+  if (d.rqa) { S.rq.amount = +d.rqa; openRequest(); return; }
+  if (d.rqsend) {
+    const { data, error } = await sb.from('lead_requests').insert({ owner: S.me.name, niche: S.rq.niche, amount: S.rq.amount, created_by: S.me.name }).select().single();
+    if (error) return toast('לא נשלח: ' + error.message);
+    if (!S.reqs.some(r => r.id === data.id)) S.reqs.push(data); closeSheet(); toast('✓ הבקשה נשלחה'); render(); return;
+  }
+  if (d.rqcancel) { await sb.from('lead_requests').delete().eq('id', d.rqcancel); S.reqs = S.reqs.filter(r => r.id !== d.rqcancel); render(); return; }
   if (d.stage) { S.stage = d.stage; render(); return; }
   if (d.mine) { S.mineOnly = d.mine === '1'; render(); return; }
   if (d.range) { S.range = d.range; render(); return; }
@@ -425,7 +454,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 10;
+const VERSION = 11;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
