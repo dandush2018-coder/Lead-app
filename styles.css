@@ -83,3 +83,7 @@ textarea{resize:vertical;min-height:70px}
 @keyframes up{from{transform:translateY(24px);opacity:0}}
 @keyframes pop{0%{transform:scale(.3);opacity:0}30%{transform:scale(1.05);opacity:1}70%{transform:scale(1);opacity:1}100%{transform:scale(1.1);opacity:0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.toast.ask{flex-direction:column;align-items:stretch;gap:10px;width:calc(100% - 32px);max-width:420px;padding:14px}
+.toast.ask .row{display:flex}
+.toast.ask button{flex:1;text-decoration:none;border:1px solid #cfcfca;border-radius:10px;padding:10px 4px;font-size:14px}
+.toast.ask button.acc{background:#0e0e10;color:var(--acc);border-color:#0e0e10;flex:1.3}

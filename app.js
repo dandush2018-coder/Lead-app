@@ -255,7 +255,7 @@ document.addEventListener('click', async e => {
   if (d.range) { S.range = d.range; render(); return; }
   if (d.open) { openLead(d.open); return; }
   if (d.call) { pendingCall = { id: d.call, at: Date.now() }; try { localStorage.setItem('pendingCall', JSON.stringify(pendingCall)); } catch (_) {} closeSheet(); return; }
-  if (d.sent) { const l = byId(d.sent); if (l && l.stage === 'new') setTimeout(() => act(l, { stage: 'contacted', last_msg_at: new Date().toISOString() }, 'msg', 'sent', 'נשלחה פנייה ל' + (l.first_name || l.biz)), 300); closeSheet(); return; }
+  if (d.sent) { const l = byId(d.sent); if (l && l.stage === 'new') { pendingMsg = { id: l.id, at: Date.now() }; try { localStorage.setItem('pendingMsg', JSON.stringify(pendingMsg)); } catch (_) {} } closeSheet(); return; }
   if (d.nowa) { const l = byId(d.nowa); act(l, { no_whatsapp: true }, null, null, 'סומן: אין וואטסאפ'); return; }
   if (d.close) { closeSheet(); return; }
   if (d.res) {
@@ -266,6 +266,7 @@ document.addEventListener('click', async e => {
   if (d.booked) { const l = byId(d.booked); closeSheet(); await act(l, { stage: 'sales' }, 'msg', 'booked', 'נקבעה שיחת מכירה'); celebrate(); return; }
   if (d.setstage) {
     const l = byId(d.id), s = d.setstage; if (l.stage === s) return;
+    if (s === 'new') { const gone = S.events.filter(e => e.lead_id === l.id && e.kind === 'msg' && e.result === 'sent'); S.events = S.events.filter(e => !gone.includes(e)); await sb.from('events').delete().eq('lead_id', l.id).eq('kind', 'msg').eq('result', 'sent'); }
     const res = s === 'won' ? 'won' : s === 'sales' ? 'sales' : s === 'lost' ? 'lost' : null;
     await act(l, { stage: s }, res ? 'stage' : null, res, 'עבר ל' + STAGE_NAME[s]);
     if (s === 'won' || s === 'sales') celebrate();
@@ -284,7 +285,21 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   let p = pendingCall; if (!p) { try { p = JSON.parse(localStorage.getItem('pendingCall') || 'null'); } catch (_) {} }
   if (p && Date.now() - p.at > 2500 && Date.now() - p.at < 3 * 3600e3) { pendingCall = null; try { localStorage.removeItem('pendingCall'); } catch (_) {} afterCall(p.id); }
+  let m = pendingMsg; if (!m) { try { m = JSON.parse(localStorage.getItem('pendingMsg') || 'null'); } catch (_) {} }
+  if (m && Date.now() - m.at > 1500 && Date.now() - m.at < 3 * 3600e3) { pendingMsg = null; try { localStorage.removeItem('pendingMsg'); } catch (_) {} askSent(m.id); }
 });
+let pendingMsg = null;
+function askSent(id) {
+  const l = byId(id); if (!l || l.stage !== 'new') return;
+  const t = $('#toast'); clearTimeout(toastT);
+  t.innerHTML = `<span>נשלח ל${esc(l.first_name || l.biz)}?</span><div class="row" style="gap:6px"><button data-q="no">לא</button><button data-q="nowa">אין וואטסאפ</button><button data-q="yes" class="acc">נשלח ✓</button></div>`;
+  t.classList.add('ask'); t.hidden = false;
+  t.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
+    t.hidden = true; t.classList.remove('ask'); const q = b.dataset.q;
+    if (q === 'yes') act(l, { stage: 'contacted', last_msg_at: new Date().toISOString() }, 'msg', 'sent', 'נספרה פנייה');
+    if (q === 'nowa') act(l, { no_whatsapp: true }, null, null, 'סומן: אין וואטסאפ');
+  });
+}
 
 async function addLeads() {
   const niche = $('#addNiche').value, rows = $('#addText').value.split(/\n+/).map(x => x.trim()).filter(Boolean).slice(0, 300);
