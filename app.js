@@ -68,8 +68,8 @@ function subscribe() {
   sb.channel('all').on('postgres_changes', { event: '*', schema: 'public', table: 'leads' }, p => applyChange('leads', p))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'events' }, p => applyChange('events', p))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'lead_requests' }, p => {
-      const r = p.new; if (r && r.status === 'done' && r.owner === S.me.name) toast(`✓ נוספו ${r.added || 0} לידים חדשים`);
-      if (r && r.status === 'failed' && r.owner === S.me.name) toast('החיפוש לא הצליח, נסה שוב מאוחר יותר');
+      const r = p.new; if (r && r.status === 'done' && r.owner === myName()) toast(`✓ נוספו ${r.added || 0} לידים חדשים`);
+      if (r && r.status === 'failed' && r.owner === myName()) toast('החיפוש לא הצליח, נסה שוב מאוחר יותר');
       applyChange('reqs', p);
     })
     .subscribe(st => { if (st === 'SUBSCRIBED' && S.loaded) liveReload(); });
@@ -133,7 +133,7 @@ function msgQueue(name) { return S.leads.filter(l => l.owner === name && (l.stag
 const nm = n => n === 'שליו' ? 'שלו' : n;
 const SHORT = { org: 'מארגנות', dog: 'כלבים', clean: 'ניקיון' };
 function openRequest() {
-  const mine = S.leads.filter(l => l.owner === S.me.name), most = Object.keys(NICHE).sort((x, y) => mine.filter(l => l.niche === y).length - mine.filter(l => l.niche === x).length)[0];
+  const mine = S.leads.filter(l => l.owner === myName()), most = Object.keys(NICHE).sort((x, y) => mine.filter(l => l.niche === y).length - mine.filter(l => l.niche === x).length)[0];
   S.rq = S.rq || { niche: most || 'org', amount: 40 };
   sheet(`<h2 class="sh-title">עוד לידים</h2>
     <p class="sub">אחפש עסקים אמיתיים עם נייד ואכניס לרשימה שלך. מגיעים תוך שעה בערך.</p>
@@ -165,7 +165,7 @@ const head = (name, done, goal, sub) => `<div class="head"><h1>${name}</h1><div 
 
 function fillTpl(l) { return (TPL[l.niche] || TPL.org).replace('{אני}', nm(l.owner)).replace('{שם}', (l.first_name || '').trim()).replace(/היי\s*,/, 'היי,'); }
 function reqBlock(owner, few) {
-  if (S.me.role === 'sender' || owner !== S.me.name) return '';
+  if (owner !== myName()) return '';
   const open = (S.reqs || []).filter(r => r.owner === owner && (r.status === 'pending' || r.status === 'working'));
   if (open.length) return open.map(r => `<div class="card mt2 between"><div><b>🔍 מחפש ${r.amount} לידים · ${SHORT[r.niche]}</b><div class="sub">${r.status === 'working' ? 'החיפוש רץ עכשיו' : 'יגיעו תוך שעה בערך'}</div></div>${r.status === 'pending' ? `<button class="btn" data-rqcancel="${r.id}">ביטול</button>` : ''}</div>`).join('');
   return `<button class="btn ${few ? 'primary' : ''} lg full mt2" data-rqopen="1">🔍 עוד לידים</button>`;
@@ -335,7 +335,7 @@ document.addEventListener('click', async e => {
   if (d.rqn) { S.rq.niche = d.rqn; openRequest(); return; }
   if (d.rqa) { S.rq.amount = +d.rqa; openRequest(); return; }
   if (d.rqsend) {
-    const { data, error } = await sb.from('lead_requests').insert({ owner: S.me.name, niche: S.rq.niche, amount: S.rq.amount, created_by: S.me.name }).select().single();
+    const { data, error } = await sb.from('lead_requests').insert({ owner: myName(), niche: S.rq.niche, amount: S.rq.amount, created_by: S.me.name }).select().single();
     if (error) return toast('לא נשלח: ' + error.message);
     if (!S.reqs.some(r => r.id === data.id)) S.reqs.push(data); closeSheet(); toast('✓ הבקשה נשלחה'); render(); return;
   }
@@ -439,7 +439,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 19;
+const VERSION = 20;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
