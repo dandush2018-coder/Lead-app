@@ -12,7 +12,7 @@ const STAGES = [
 ];
 const STAGE_NAME = Object.fromEntries(STAGES);
 const TPL = {
-  org: 'היי {שם}, מה קורה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם בעסקים של סידור בתים. יש לי רעיון איך להביא לך יותר פניות ולקוחות למעברי דירה, מתאים לך שנדבר בשיחה כמה דקות השבוע?',
+  org: 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם בעסקים של סידור בתים. יש לי רעיון איך להביא לך יותר פניות ולקוחות למעברי דירה, מתאים לך שנדבר בשיחה כמה דקות השבוע?',
   dog: 'היי {שם}, מה קורה?\nאני {אני}, אני עושה פרסום באינסטגרם ובפייסבוק לעסקים, ועכשיו התחלתי לעבוד גם עם מאלפי כלבים.\nיש לי רעיון איך להביא לך יותר פניות מבעלי גורים וכלבים עם בעיות התנהגות. בא לך שנקבע שיחה קצרה השבוע, מתי שנוח לך, ואסביר לך?',
   clean: 'היי {שם}, מה קורה?\nאני {אני}, אני עושה פרסום באינסטגרם ובפייסבוק לעסקים, ועכשיו התחלתי לעבוד גם עם חברות ניקיון.\nיש לי רעיון איך להביא לך יותר עבודות של ניקיון אחרי שיפוץ וניקיון יסודי. בא לך שנקבע שיחה קצרה השבוע, מתי שנוח לך, ואסביר לך?'
 };
@@ -441,7 +441,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 23;
+const VERSION = 24;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
