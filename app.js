@@ -159,6 +159,8 @@ function render() {
 }
 function igUrl(v) { v = String(v || '').trim(); const h = v.replace(/^@/, '').replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, '').split(/[/?\s]/)[0]; return /^[\w.]{1,30}$/.test(h) ? 'https://www.instagram.com/' + h + '/' : ''; }
 const title = l => esc(l.first_name || l.biz);
+const igHref = l => igUrl(l.ig) || 'https://www.google.com/search?q=' + encodeURIComponent('site:instagram.com ' + l.biz + ' ' + (l.city || ''));
+const igLink = l => `<a class="iglink" href="${igHref(l)}" target="_blank" rel="noopener">${ICON.ig}${igUrl(l.ig) ? 'אינסטגרם' : 'חפש באינסטגרם'}</a>`;
 const line2 = l => [l.first_name ? l.biz : null, l.city, SHORT[l.niche]].filter(Boolean).map(esc).join(' · ');
 const head = (name, done, goal, sub) => `<div class="head"><h1>${name}</h1><div class="count"><b>${done}</b><span>/${goal}</span></div></div>
   <div class="bar"><i style="width:${Math.min(100, done / goal * 100)}%"></i></div>${whoBar()}<p class="hint">${sub}</p>`;
@@ -180,7 +182,7 @@ function sentToday(owner) {
 function viewMsgs() {
   const owner = viewName(), q = msgQueue(owner), c = counts(owner, today());
   const cards = q.slice(0, 30).map(l => `<div class="card lead">
-      <div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div>${l.note ? `<div class="ln">${esc(l.note)}</div>` : ''}
+      <div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div>${l.note ? `<div class="ln">${esc(l.note)}</div>` : ''}${igLink(l)}
       <div class="row mt"><a class="btn primary lg" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח</a><button class="btn lg" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('');
   return `${head('הודעות', c.msg, GOALS.msg, `${q.length} עסקים שעוד לא קיבלו הודעה`)}
   ${reqBlock(owner, q.length < 25)}
@@ -197,7 +199,7 @@ function callStatus(l) {
   return bits.join('   ');
 }
 function callCards(list) {
-  return list.map(l => `<div class="card lead"><button class="lead-open" data-open="${l.id}"><div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div><div class="status">${esc(callStatus(l))}</div></button>
+  return list.map(l => `<div class="card lead"><button class="lead-open" data-open="${l.id}"><div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div><div class="status">${esc(callStatus(l))}</div></button>${igLink(l)}
     <a class="btn primary lg full mt" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר</a></div>`).join('');
 }
 function searchRows() {
@@ -237,7 +239,7 @@ function openLead(id) {
   <div class="ln">${esc(STAGE_NAME[l.stage])}${l.note ? ' · ' + esc(l.note) : ''}</div>
   <a class="btn primary lg full mt2" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר · <span dir="ltr">${esc(l.phone)}</span></a>
   <div class="row mt">${canMsg ? `<a class="btn lg" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח הודעה</a>` : `<a class="btn lg" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener">${ICON.wa}וואטסאפ</a>`}
-    <a class="btn lg" style="flex:1" href="https://www.google.com/search?q=${encodeURIComponent(l.biz + ' ' + (l.city || ''))}" target="_blank" rel="noopener">${ICON.web}גוגל</a></div>
+    <a class="btn lg" style="flex:1" href="https://www.google.com/search?q=${encodeURIComponent(l.biz + ' ' + (l.city || ''))}" target="_blank" rel="noopener">${ICON.web}גוגל</a></div><a class="btn lg full mt" href="${igHref(l)}" target="_blank" rel="noopener">${ICON.ig}${igUrl(l.ig) ? 'אינסטגרם' : 'חפש באינסטגרם'}</a>
   <div class="sh-label">מה קרה?</div>
   <div class="stack">
     <button class="btn lg ${l.stage === 'sales' ? 'primary' : ''}" data-setstage="sales" data-id="${l.id}">📅 קבענו שיחת מכירה</button>
@@ -439,7 +441,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 20;
+const VERSION = 21;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });

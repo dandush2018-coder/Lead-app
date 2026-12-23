@@ -144,3 +144,6 @@ h2{font-size:19px}
 .hint{font-size:15px;color:var(--mute);margin:12px 2px 0}
 
 .status{display:inline-block;margin-top:8px;font-size:14px;color:var(--soft);background:#232327;border-radius:10px;padding:6px 10px}
+
+.iglink{display:inline-flex;align-items:center;gap:6px;margin-top:10px;font-size:15px;font-weight:500;color:var(--acc);text-decoration:none;padding:6px 12px;border:1px solid var(--line2);border-radius:999px}
+.iglink svg{width:16px;height:16px}
