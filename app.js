@@ -154,6 +154,11 @@ async function autoRefill() {
 function callQueue(name) {
   const t = today();
   const q = S.leads.filter(l => l.owner === name && inMyNiche(l) && ['new', 'contacted', 'called'].includes(l.stage));
+  /* דניאל: בשיחות רק מי שלא קיבל הודעה. קודם בלי וואטסאפ, אחר כך מי שלא ענה לשיחה, ואז חדשים */
+  if (name === 'דניאל') {
+    const r = l => (l.no_whatsapp ? 0 : l.stage === 'called' ? 1 : 2) + (l.last_call_at && ilDay(l.last_call_at) === t ? 10 : 0);
+    return q.filter(l => !l.last_msg_at && l.stage !== 'contacted').sort((a, b) => r(a) - r(b) || (a.attempts || 0) - (b.attempts || 0));
+  }
   // got a message (not today) → no answer before → message sent today → never contacted; anyone already called today goes last
   const rank = l => (l.stage === 'contacted' ? (l.last_msg_at && ilDay(l.last_msg_at) === t ? 2 : 0) : l.stage === 'called' ? 1 : 3) + (l.last_call_at && ilDay(l.last_call_at) === t ? 10 : 0);
   return q.sort((a, b) => rank(a) - rank(b) || (a.attempts || 0) - (b.attempts || 0));
@@ -279,7 +284,7 @@ function searchRows() {
 }
 function viewCalls() {
   const n = viewName(), c = counts(n, today()), q = callQueue(n);
-  return `${head('שיחות', c.call, GOALS.call, `${q.length} עסקים להתקשר אליהם. למעלה – מי שקיבל הודעה ולא ענה`)}
+  return `${head('שיחות', c.call, GOALS.call, n === 'דניאל' ? `${q.length} עסקים שלא קיבלו הודעה. למעלה – מי שאין לו וואטסאפ` : `${q.length} עסקים להתקשר אליהם. למעלה – מי שקיבל הודעה ולא ענה`)}
   <input type="search" id="q" class="mt2 search" placeholder="🔎 מישהו ענה? חפש לפי שם או טלפון" value="${esc(S.q || '')}" autocomplete="off">
   <div id="res" class="list mt">${searchRows()}</div>
   <div id="queue" class="list mt" ${S.q ? 'hidden' : ''}>${callCards(q.slice(0, 30)) || '<p class="empty">אין למי להתקשר כרגע ✨</p>'}</div>`;
@@ -522,7 +527,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 30;
+const VERSION = 31;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
