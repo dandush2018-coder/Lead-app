@@ -5,7 +5,7 @@ const SUPA_KEY = 'sb_publishable_58D5ltNJwxqJXBv5_e7IyA_QvSwe6z6';
 const sb = supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
 const GOALS = { msg: 80, call: 30 };
-const NICHE = { org: 'מארגנות בתים', dog: 'מאלפי כלבים', clean: 'ניקיון אחרי שיפוץ' };
+const NICHE = { org: 'מארגנות בתים', dog: 'מאלפי כלבים', clean: 'ניקיון אחרי שיפוץ', ther: 'מטפלים רגשיים וזוגיים' };
 const STAGES = [
   ['new', 'חדש'], ['contacted', 'פניתי'], ['called', 'התקשרתי'], ['talk', 'שיחה מלאה'],
   ['sales', 'שיחת מכירה'], ['won', 'סגרתי'], ['lost', 'לא רלוונטי']
@@ -14,7 +14,9 @@ const STAGE_NAME = Object.fromEntries(STAGES);
 const TPL = {
   org: 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם בעסקים של סידור בתים. יש לי רעיון איך להביא לך יותר פניות ולקוחות למעברי דירה, מתאים לך שנדבר בשיחה כמה דקות השבוע?',
   dog: 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם בעסקים של אילוף כלבים. יש לי רעיון איך להביא לך יותר פניות ולקוחות מבעלי גורים וכלבים עם בעיות התנהגות, מתאים לך שנדבר בשיחה כמה דקות השבוע?',
-  clean: 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם בעסקים של ניקיון. יש לי רעיון איך להביא לך יותר פניות ולקוחות לניקיון אחרי שיפוץ וניקיון יסודי, מתאים לך שנדבר בשיחה כמה דקות השבוע?'
+  clean: 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם בעסקים של ניקיון. יש לי רעיון איך להביא לך יותר פניות ולקוחות לניקיון אחרי שיפוץ וניקיון יסודי, מתאים לך שנדבר בשיחה כמה דקות השבוע?',
+  /* טיוטה – מחכה לאישור של דניאל */
+  ther: 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר למטפלים רגשיים וזוגיים להביא יותר מטופלים. יש לי רעיון איך לבנות לך קהילה קטנה של אנשים שמכירים אותך וסומכים עליך, שממנה מגיעים מטופלים חדשים. מתאים לך שנדבר כמה דקות השבוע?'
 };
 
 /* שלו only: 3 wordings of the dog message, used in turn, to learn which one works best. The one sent is kept in leads.hook (v1/v2/v3) */
@@ -130,7 +132,13 @@ function streak(name) {
 /* personal settings of שלו only: his own message and call lists show just dog trainers. Daniel's screens never change */
 const ONLY_NICHE = { 'שליו': 'dog' };
 const myNiche = () => ONLY_NICHE[S.me.name];
-const inMyNiche = l => !myNiche() || l.owner !== S.me.name || l.niche === myNiche();
+/* דניאל (וגם החבר ששולח בשמו): בוחר בין מסדרות למטפלים. כל הרשימות שלו מראות רק את הנישה שנבחרה */
+const DAN_NICHES = ['org', 'ther'];
+const danView = () => myName() === 'דניאל' && viewName() === 'דניאל';
+S.dn = (() => { try { const v = localStorage.getItem('dn'); return DAN_NICHES.includes(v) ? v : 'org'; } catch (e) { return 'org'; } })();
+const inMyNiche = l => l.owner === 'דניאל' && myName() === 'דניאל' ? l.niche === S.dn : (!myNiche() || l.owner !== S.me.name || l.niche === myNiche());
+const nicheBar = () => danView() ? `<div class="seg wide mt">${DAN_NICHES.map(k => `<button class="${S.dn === k ? 'on' : ''}" data-dn="${k}">${k === 'org' ? 'מסדרות' : 'מטפלים'}</button>`).join('')}</div>` : '';
+const isTher = l => l.niche === 'ther';
 /* שלו only: keep his list full. Under 60 ready leads → ask for 40 more by itself, at most once in 3 hours; if the last search found almost nothing, wait a day */
 const age = r => Date.now() - new Date(r.created_at);
 const stuck = r => r.status === 'working' && age(r) > 3 * 36e5;
@@ -154,13 +162,13 @@ function msgQueue(name) { return S.leads.filter(l => l.owner === name && inMyNic
 
 /* the name stored in the database stays 'שליו'; on screen and in messages it is 'שלו' */
 const nm = n => n === 'שליו' ? 'שלו' : n;
-const SHORT = { org: 'מארגנות', dog: 'כלבים', clean: 'ניקיון' };
+const SHORT = { org: 'מארגנות', dog: 'כלבים', clean: 'ניקיון', ther: 'מטפלים' };
 function openRequest() {
   const mine = S.leads.filter(l => l.owner === myName()), most = Object.keys(NICHE).sort((x, y) => mine.filter(l => l.niche === y).length - mine.filter(l => l.niche === x).length)[0];
-  S.rq = S.rq || { niche: myNiche() || most || 'org', amount: 40 };
+  S.rq = S.rq || { niche: myNiche() || (myName() === 'דניאל' ? S.dn : most) || 'org', amount: 40 };
   sheet(`<h2 class="sh-title">עוד לידים</h2>
     <p class="sub">אחפש עסקים אמיתיים עם נייד ואכניס לרשימה שלך. מגיעים תוך שעה בערך.</p>
-    <div class="stack mt2">${Object.keys(NICHE).filter(k => !myNiche() || k === myNiche()).map(k => `<button class="btn lg ${S.rq.niche === k ? 'primary' : ''}" data-rqn="${k}">${NICHE[k]}</button>`).join('')}</div>
+    <div class="stack mt2">${Object.keys(NICHE).filter(k => myName() === 'דניאל' ? DAN_NICHES.includes(k) : (!myNiche() || k === myNiche())).map(k => `<button class="btn lg ${S.rq.niche === k ? 'primary' : ''}" data-rqn="${k}">${NICHE[k]}</button>`).join('')}</div>
     <div class="seg wide mt2">${[20, 40, 60].map(n => `<button class="${S.rq.amount === n ? 'on' : ''}" data-rqa="${n}">${n} לידים</button>`).join('')}</div>
     <button class="btn primary lg full mt2" data-rqsend="1">חפש לי</button>`);
 }
@@ -186,7 +194,7 @@ const igHref = l => igUrl(l.ig) || 'https://www.google.com/search?q=' + encodeUR
 const igLink = l => `<a class="iglink" href="${igHref(l)}" target="_blank" rel="noopener">${ICON.ig}${igUrl(l.ig) ? 'אינסטגרם' : 'חפש באינסטגרם'}</a>`;
 const line2 = l => [l.first_name ? l.biz : null, l.city, SHORT[l.niche]].filter(Boolean).map(esc).join(' · ');
 const head = (name, done, goal, sub) => `<div class="head"><h1>${name}</h1><div class="count"><b>${done}</b><span>/${goal}</span></div></div>
-  <div class="bar"><i style="width:${Math.min(100, done / goal * 100)}%"></i></div>${whoBar()}<p class="hint">${sub}</p>`;
+  <div class="bar"><i style="width:${Math.min(100, done / goal * 100)}%"></i></div>${whoBar()}${nicheBar()}<p class="hint">${sub}</p>`;
 
 const isMine = l => !!myNiche() && l.owner === S.me.name && l.niche === myNiche();
 const sentBy = name => S.events.filter(e => e.kind === 'msg' && e.result === 'sent' && e.for_owner === name).length;
@@ -305,11 +313,11 @@ function openLead(id) {
   <div class="sh-label">מה קרה?</div>
   <div class="stack">${isMine(l) && l.last_msg_at ? `
     <button class="btn lg ${replied(l) ? 'primary' : ''}" data-replied="${l.id}">💬 ענה להודעה</button>` : ''}
-    <button class="btn lg ${l.stage === 'sales' ? 'primary' : ''}" data-setstage="sales" data-id="${l.id}">📅 קבענו שיחת מכירה</button>
-    <button class="btn lg ${l.stage === 'won' ? 'primary' : ''}" data-setstage="won" data-id="${l.id}">🎉 סגרנו עסקה</button>
+    <button class="btn lg ${l.stage === 'sales' ? 'primary' : ''}" data-setstage="sales" data-id="${l.id}">📅 ${isTher(l) ? 'קבענו זום עם יקיר' : 'קבענו שיחת מכירה'}</button>
+    <button class="btn lg ${l.stage === 'won' ? 'primary' : ''}" data-setstage="won" data-id="${l.id}">🎉 ${isTher(l) ? 'יקיר סגר איתו' : 'סגרנו עסקה'}</button>
     <button class="btn lg danger ${l.stage === 'lost' ? 'on' : ''}" data-setstage="lost" data-id="${l.id}">לא רלוונטי</button>
   </div>
-  ${l.stage === 'won' ? `<div class="field mt"><label for="deal">סכום העסקה (₪)</label><input type="number" id="deal" inputmode="numeric" value="${esc(l.deal_amount ?? '')}" data-deal="${l.id}"></div>` : ''}
+  ${l.stage === 'won' ? `<div class="field mt"><label for="deal">${isTher(l) ? 'העמלה שלי (₪)' : 'סכום העסקה (₪)'}</label><input type="number" id="deal" inputmode="numeric" value="${esc(l.deal_amount ?? '')}" data-deal="${l.id}"></div>` : ''}
   <div class="field mt"><label for="note">הערה</label><textarea id="note" rows="2" data-note="${l.id}" placeholder="משהו לזכור על הליד">${esc(l.note || '')}</textarea></div>`);
 }
 
@@ -317,7 +325,7 @@ function afterCall(id) {
   const l = byId(id); if (!l) return;
   sheet(`<h2 class="sh-title">איך הלך עם ${title(l)}?</h2>
   <div class="stack mt2">
-    <button class="btn primary lg" data-res="sales" data-id="${id}">📅 קבענו שיחת מכירה</button>
+    <button class="btn primary lg" data-res="sales" data-id="${id}">📅 ${isTher(l) ? 'קבענו זום עם יקיר' : 'קבענו שיחת מכירה'}</button>
     <button class="btn lg" data-res="talk" data-id="${id}">דיברנו, לא נקבע</button>
     <button class="btn lg" data-res="noans" data-id="${id}">לא ענה</button>
     <button class="btn lg danger" data-res="no" data-id="${id}">לא רלוונטי</button>
@@ -388,13 +396,14 @@ const RES = {
 };
 let pendingCall = null;
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-tab],[data-tab-go],[data-who],[data-showsent],[data-niche],[data-rqopen],[data-rqn],[data-rqa],[data-rqsend],[data-rqcancel],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add],[data-unsend],[data-replied]');
+  const t = e.target.closest('[data-tab],[data-tab-go],[data-who],[data-dn],[data-showsent],[data-niche],[data-rqopen],[data-rqn],[data-rqa],[data-rqsend],[data-rqcancel],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add],[data-unsend],[data-replied]');
   if (e.target.id === 'logout') { e.preventDefault(); await sb.auth.signOut(); location.reload(); return; }
   if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
   const d = t.dataset;
   if (d.tab || d.tabGo) { e.preventDefault(); S.tab = d.tab || d.tabGo; scrollTo(0, 0); render(); return; }
   if (d.niche) { S.niche = d.niche; render(); return; }
   if (d.who) { S.who = d.who; render(); return; }
+  if (d.dn) { S.dn = d.dn; S.rq = null; try { localStorage.setItem('dn', d.dn); } catch (e) {} render(); return; }
   if (d.showsent) { S.showSent = !S.showSent; render(); return; }
   if (d.rqopen) { openRequest(); return; }
   if (d.rqn) { S.rq.niche = d.rqn; openRequest(); return; }
@@ -433,7 +442,7 @@ document.addEventListener('click', async e => {
     const l = byId(d.id), s = d.setstage; if (l.stage === s) return;
     if (s === 'new') { const gone = S.events.filter(e => e.lead_id === l.id && e.kind === 'msg' && e.result === 'sent'); S.events = S.events.filter(e => !gone.includes(e)); await sb.from('events').delete().eq('lead_id', l.id).eq('kind', 'msg').eq('result', 'sent'); }
     const res = s === 'won' ? 'won' : s === 'sales' ? 'sales' : s === 'lost' ? 'lost' : null;
-    await act(l, { stage: s }, res ? 'stage' : null, res, { sales: 'נקבעה שיחת מכירה', won: 'סגרתם! 🎉', lost: 'סומן לא רלוונטי' }[s] || 'עודכן');
+    await act(l, { stage: s, ...(s === 'won' && isTher(l) && l.deal_amount == null ? { deal_amount: 1500 } : {}) }, res ? 'stage' : null, res, { sales: 'נקבעה שיחת מכירה', won: 'סגרתם! 🎉', lost: 'סומן לא רלוונטי' }[s] || 'עודכן');
     if (s === 'won' || s === 'sales') celebrate();
     if (s === 'won') openLead(l.id); else closeSheet(); return;
   }
@@ -513,7 +522,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 28;
+const VERSION = 29;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
