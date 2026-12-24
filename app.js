@@ -5,7 +5,7 @@ const SUPA_KEY = 'sb_publishable_58D5ltNJwxqJXBv5_e7IyA_QvSwe6z6';
 const sb = supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
 const GOALS = { msg: 80, call: 30 };
-const NICHE = { org: 'מארגנות בתים', dog: 'מאלפי כלבים', clean: 'ניקיון אחרי שיפוץ', ther: 'מטפלים רגשיים וזוגיים' };
+const NICHE = { org: 'מארגנות בתים', dog: 'מאלפי כלבים', clean: 'ניקיון אחרי שיפוץ', ther: 'מטפלים רגשיים וזוגיים', coach: 'מאמני כושר' };
 const STAGES = [
   ['new', 'חדש'], ['contacted', 'פניתי'], ['called', 'התקשרתי'], ['talk', 'שיחה מלאה'],
   ['sales', 'שיחת מכירה'], ['won', 'סגרתי'], ['lost', 'לא רלוונטי']
@@ -16,7 +16,9 @@ const TPL = {
   dog: 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם בעסקים של אילוף כלבים. יש לי רעיון איך להביא לך יותר פניות ולקוחות מבעלי גורים וכלבים עם בעיות התנהגות, מתאים לך שנדבר בשיחה כמה דקות השבוע?',
   clean: 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם בעסקים של ניקיון. יש לי רעיון איך להביא לך יותר פניות ולקוחות לניקיון אחרי שיפוץ וניקיון יסודי, מתאים לך שנדבר בשיחה כמה דקות השבוע?',
   /* טיוטה – מחכה לאישור של דניאל */
-  ther: 'היי {שם}, מה קורהה? קוראים לי {אני}, אני מהצוות של יקיר מוכתר, אנחנו מלווים מטפלים ועצמאים בשיווק ומכירות. שאלה קצרה, רוב המטופלים שלך מגיעים מהמלצות, או שיש לך גם דרך קבועה להביא פניות חדשות?'
+  ther: 'היי {שם}, מה קורהה? קוראים לי {אני}, אני מהצוות של יקיר מוכתר, אנחנו מלווים מטפלים ועצמאים בשיווק ומכירות. שאלה קצרה, רוב המטופלים שלך מגיעים מהמלצות, או שיש לך גם דרך קבועה להביא פניות חדשות?',
+  /* טיוטה – מחכה לאישור של דניאל */
+  coach: 'היי {שם}, מה קורהה? קוראים לי {אני}, אני מהצוות של יקיר מוכתר, אנחנו מלווים מאמני כושר ועצמאים בשיווק ומכירות. שאלה קצרה, רוב המתאמנים שלך מגיעים מהאינסטגרם, או יותר מפה לאוזן?'
 };
 
 /* שלו only: 3 wordings of the dog message, used in turn, to learn which one works best. The one sent is kept in leads.hook (v1/v2/v3) */
@@ -133,12 +135,12 @@ function streak(name) {
 const ONLY_NICHE = { 'שליו': 'dog' };
 const myNiche = () => ONLY_NICHE[S.me.name];
 /* דניאל (וגם החבר ששולח בשמו): בוחר בין מסדרות למטפלים. כל הרשימות שלו מראות רק את הנישה שנבחרה */
-const DAN_NICHES = ['org', 'ther'];
+const DAN_NICHES = ['org', 'ther', 'coach'];
 const danView = () => myName() === 'דניאל' && viewName() === 'דניאל';
 S.dn = (() => { try { const v = localStorage.getItem('dn'); return DAN_NICHES.includes(v) ? v : 'org'; } catch (e) { return 'org'; } })();
 const inMyNiche = l => l.owner === 'דניאל' && myName() === 'דניאל' ? l.niche === S.dn : (!myNiche() || l.owner !== S.me.name || l.niche === myNiche());
-const nicheBar = () => danView() ? `<div class="seg wide mt">${DAN_NICHES.map(k => `<button class="${S.dn === k ? 'on' : ''}" data-dn="${k}">${k === 'org' ? 'מסדרות' : 'מטפלים'}</button>`).join('')}</div>` : '';
-const isTher = l => l.niche === 'ther';
+const nicheBar = () => danView() ? `<div class="seg wide mt">${DAN_NICHES.map(k => `<button class="${S.dn === k ? 'on' : ''}" data-dn="${k}">${{ org: 'מסדרות', ther: 'מטפלים', coach: 'מאמנים' }[k]}</button>`).join('')}</div>` : '';
+const isTher = l => l.niche === 'ther' || l.niche === 'coach'; /* לידים של יקיר: הזום והעמלה אצלו */
 /* שלו only: keep his list full. Under 60 ready leads → ask for 40 more by itself, at most once in 3 hours; if the last search found almost nothing, wait a day */
 const age = r => Date.now() - new Date(r.created_at);
 const stuck = r => r.status === 'working' && age(r) > 3 * 36e5;
@@ -167,7 +169,7 @@ function msgQueue(name) { return S.leads.filter(l => l.owner === name && inMyNic
 
 /* the name stored in the database stays 'שליו'; on screen and in messages it is 'שלו' */
 const nm = n => n === 'שליו' ? 'שלו' : n;
-const SHORT = { org: 'מארגנות', dog: 'כלבים', clean: 'ניקיון', ther: 'מטפלים' };
+const SHORT = { org: 'מארגנות', dog: 'כלבים', clean: 'ניקיון', ther: 'מטפלים', coach: 'מאמנים' };
 function openRequest() {
   const mine = S.leads.filter(l => l.owner === myName()), most = Object.keys(NICHE).sort((x, y) => mine.filter(l => l.niche === y).length - mine.filter(l => l.niche === x).length)[0];
   S.rq = S.rq || { niche: myNiche() || (myName() === 'דניאל' ? S.dn : most) || 'org', amount: 40 };
@@ -527,7 +529,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 31;
+const VERSION = 32;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });

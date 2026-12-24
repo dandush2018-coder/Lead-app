@@ -12,12 +12,12 @@
 ## המסד – Supabase
 פרויקט `wkomnfjhznzsnldynuzd` (eu-central-1). עבודה דרך מחבר Supabase (execute_sql / apply_migration).
 - `members` – מי מורשה להיכנס: email, name ('דניאל' / 'שליו' / 'חבר'), role ('caller' או 'sender' = רק שולח הודעות בשביל דניאל).
-- `leads` – הלידים: biz, first_name, city, phone (05X-XXXXXXX, ייחודי), niche ('org' מארגנות, 'dog' כלבים, 'clean' ניקיון, 'ther' מטפלים רגשיים וזוגיים – של דניאל, בשביל השותף יקיר; ב-ther "שיחת מכירה" = זום עם יקיר ו-deal_amount = העמלה), owner ('דניאל' / 'שליו'), stage, ig, site, note, deal_amount, attempts, no_whatsapp.
+- `leads` – הלידים: biz, first_name, city, phone (05X-XXXXXXX, ייחודי), niche ('org' מארגנות, 'dog' כלבים, 'clean' ניקיון, 'ther' מטפלים רגשיים וזוגיים ו-'coach' מאמני כושר – של דניאל, בשביל השותף יקיר; ב-ther "שיחת מכירה" = זום עם יקיר ו-deal_amount = העמלה), owner ('דניאל' / 'שליו'), stage, ig, site, note, deal_amount, attempts, no_whatsapp.
   - stage: new חדש · contacted פניתי · called התקשרתי · talk שיחה מלאה (משיחה קרה) · sales שיחת מכירה (מתגובה להודעה) · won סגרתי · lost לא רלוונטי.
   - טריגר `lead_phone_guard` מנרמל טלפון ומדלג בשקט על כפולים (9 ספרות אחרונות) ועל מספרים לא תקינים.
 - `events` – כל פעולה: kind ('msg'/'call'/'stage'), result, by_user (מי לחץ), for_owner (של מי הליד), day (תאריך ישראל).
 - `lead_requests` – בקשות לידים מהאפליקציה (owner, niche, amount, status pending/working/done/failed, added).
-- דניאל (והחבר ששולח בשמו) בוחר באפליקציה בין "מסדרות" ל"מטפלים" (S.dn, נשמר במכשיר). המסכים של שלו לא משתנים.
+- דניאל (והחבר ששולח בשמו) בוחר באפליקציה בין "מסדרות", "מטפלים" ו"מאמנים" (S.dn, נשמר במכשיר). המסכים של שלו לא משתנים.
 - השיחות של דניאל: רק לידים שלא קיבלו הודעה (קודם בלי וואטסאפ, אחר כך "לא ענה", ואז חדשים). מי שקיבל הודעה נמצא דרך החיפוש.
 - RLS: רק מי שב-`members` (לפי המייל המחובר) קורא וכותב.
 
