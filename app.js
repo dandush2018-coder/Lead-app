@@ -51,9 +51,9 @@ async function loadAll() {
     fetchAll(() => sb.from('leads').select('*').order('created_at', { ascending: true }).order('id')),
     fetchAll(() => sb.from('events').select('*').gte('day', daysAgo(40)).order('at').order('id')),
     sb.from('lead_requests').select('*').gte('created_at', new Date(Date.now() - 7 * 864e5).toISOString()).order('created_at')
-  ]).then(([a, b, r]) => { if (!r.error) S.reqs = r.data || []; return [a, b]; });
+  ]).then(([a, b, r]) => { S.reqsOk = !r.error; if (!r.error) S.reqs = r.data || []; return [a, b]; });
   if (l.error) { $('#view').innerHTML = `<p class="empty">שגיאה בטעינה: ${esc(l.error.message)}<br><br><button class="btn" onclick="location.reload()">נסה שוב</button></p>`; return; }
-  S.leads = l.data; S.events = e.data || []; S.loaded = true; render();
+  S.leads = l.data; S.events = e.data || []; S.loaded = true; render(); autoRefill();
 }
 let reloadT;
 function liveReload() { clearTimeout(reloadT); reloadT = setTimeout(loadAll, 400); }
@@ -120,24 +120,40 @@ const points = c => c.msg + c.call + c.talk * 3 + c.sales * 5 + c.won * 10;
 function streak(name) {
   let n = 0; for (let i = 0; i < 60; i++) { const d = daysAgo(i); const has = S.events.some(e => e.day === d && (e.by_user === name || e.for_owner === name)); if (has) n++; else if (i > 0) break; } return n;
 }
+/* personal settings of שלו only: his own message and call lists show just dog trainers. Daniel's screens never change */
+const ONLY_NICHE = { 'שליו': 'dog' };
+const myNiche = () => ONLY_NICHE[S.me.name];
+const inMyNiche = l => !myNiche() || l.owner !== S.me.name || l.niche === myNiche();
+/* שלו only: keep his list full. Under 60 ready leads → ask for 40 more by itself, at most once in 3 hours; if the last search found almost nothing, wait a day */
+const age = r => Date.now() - new Date(r.created_at);
+const stuck = r => r.status === 'working' && age(r) > 3 * 36e5;
+async function autoRefill() {
+  const niche = myNiche(); if (!niche || !S.reqsOk || S.refilling || msgQueue(S.me.name).length >= 60) return;
+  const mine = S.reqs.filter(r => r.owner === S.me.name && r.niche === niche);
+  if (mine.some(r => r.status === 'pending' || age(r) < 3 * 36e5 || (r.status === 'done' && (r.added || 0) < 10 && age(r) < 24 * 36e5))) return;
+  S.refilling = true;
+  const { data, error } = await sb.from('lead_requests').insert({ owner: S.me.name, niche, amount: 40, created_by: S.me.name }).select().single();
+  S.refilling = false;
+  if (!error && data) { if (!S.reqs.some(r => r.id === data.id)) S.reqs.push(data); render(); }
+}
 function callQueue(name) {
   const t = today();
-  const q = S.leads.filter(l => l.owner === name && ['new', 'contacted', 'called'].includes(l.stage));
+  const q = S.leads.filter(l => l.owner === name && inMyNiche(l) && ['new', 'contacted', 'called'].includes(l.stage));
   // got a message (not today) → no answer before → message sent today → never contacted; anyone already called today goes last
   const rank = l => (l.stage === 'contacted' ? (l.last_msg_at && ilDay(l.last_msg_at) === t ? 2 : 0) : l.stage === 'called' ? 1 : 3) + (l.last_call_at && ilDay(l.last_call_at) === t ? 10 : 0);
   return q.sort((a, b) => rank(a) - rank(b) || (a.attempts || 0) - (b.attempts || 0));
 }
-function msgQueue(name) { return S.leads.filter(l => l.owner === name && (l.stage === 'new' || l.stage === 'called') && !l.last_msg_at && !l.no_whatsapp); }
+function msgQueue(name) { return S.leads.filter(l => l.owner === name && inMyNiche(l) && (l.stage === 'new' || l.stage === 'called') && !l.last_msg_at && !l.no_whatsapp); }
 
 /* the name stored in the database stays 'שליו'; on screen and in messages it is 'שלו' */
 const nm = n => n === 'שליו' ? 'שלו' : n;
 const SHORT = { org: 'מארגנות', dog: 'כלבים', clean: 'ניקיון' };
 function openRequest() {
   const mine = S.leads.filter(l => l.owner === myName()), most = Object.keys(NICHE).sort((x, y) => mine.filter(l => l.niche === y).length - mine.filter(l => l.niche === x).length)[0];
-  S.rq = S.rq || { niche: most || 'org', amount: 40 };
+  S.rq = S.rq || { niche: myNiche() || most || 'org', amount: 40 };
   sheet(`<h2 class="sh-title">עוד לידים</h2>
     <p class="sub">אחפש עסקים אמיתיים עם נייד ואכניס לרשימה שלך. מגיעים תוך שעה בערך.</p>
-    <div class="stack mt2">${Object.keys(NICHE).map(k => `<button class="btn lg ${S.rq.niche === k ? 'primary' : ''}" data-rqn="${k}">${NICHE[k]}</button>`).join('')}</div>
+    <div class="stack mt2">${Object.keys(NICHE).filter(k => !myNiche() || k === myNiche()).map(k => `<button class="btn lg ${S.rq.niche === k ? 'primary' : ''}" data-rqn="${k}">${NICHE[k]}</button>`).join('')}</div>
     <div class="seg wide mt2">${[20, 40, 60].map(n => `<button class="${S.rq.amount === n ? 'on' : ''}" data-rqa="${n}">${n} לידים</button>`).join('')}</div>
     <button class="btn primary lg full mt2" data-rqsend="1">חפש לי</button>`);
 }
@@ -169,8 +185,9 @@ function fillTpl(l) { return (TPL[l.niche] || TPL.org).replace('{אני}', nm(l.
 function reqBlock(owner, few) {
   if (owner !== myName()) return '';
   const open = (S.reqs || []).filter(r => r.owner === owner && (r.status === 'pending' || r.status === 'working'));
-  if (open.length) return open.map(r => `<div class="card mt2 between"><div><b>🔍 מחפש ${r.amount} לידים · ${SHORT[r.niche]}</b><div class="sub">${r.status === 'working' ? 'החיפוש רץ עכשיו' : 'יגיעו תוך שעה בערך'}</div></div>${r.status === 'pending' ? `<button class="btn" data-rqcancel="${r.id}">ביטול</button>` : ''}</div>`).join('');
-  return `<button class="btn ${few ? 'primary' : ''} lg full mt2" data-rqopen="1">🔍 עוד לידים</button>`;
+  const rows = open.filter(r => !myNiche() || !stuck(r)).map(r => `<div class="card mt2 between"><div><b>🔍 מחפש ${r.amount} לידים · ${SHORT[r.niche]}</b><div class="sub">${r.status === 'working' ? 'החיפוש רץ עכשיו' : 'יגיעו תוך שעה בערך'}</div></div>${r.status === 'pending' ? `<button class="btn" data-rqcancel="${r.id}">ביטול</button>` : ''}</div>`).join('');
+  if (rows && !myNiche()) return rows;
+  return `${rows}<button class="btn ${few ? 'primary' : ''} lg full mt2" data-rqopen="1">🔍 עוד לידים</button>`;
 }
 /* who got a message today – tap to see the list */
 function sentToday(owner) {
@@ -441,7 +458,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 26;
+const VERSION = 27;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
