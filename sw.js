@@ -1,4 +1,4 @@
-const CACHE = 'leads-v33';
+const CACHE = 'leads-v34';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 // always ask the server for the newest files (skip the phone's cache); saved copy only when offline
