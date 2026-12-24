@@ -17,6 +17,13 @@ const TPL = {
   clean: 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם בעסקים של ניקיון. יש לי רעיון איך להביא לך יותר פניות ולקוחות לניקיון אחרי שיפוץ וניקיון יסודי, מתאים לך שנדבר בשיחה כמה דקות השבוע?'
 };
 
+/* שלו only: 3 wordings of the dog message, used in turn, to learn which one works best. The one sent is kept in leads.hook (v1/v2/v3) */
+const DOG_V = [
+  TPL.dog,
+  'היי {שם}, מה נשמע? אני {אני}, עוזר לעסקים בפרסום, ועכשיו גם למאלפי כלבים. חשבתי על דרך להביא לך יותר פניות מבעלי גורים ומבעלי כלבים עם בעיות התנהגות. בא לך שנדבר כמה דקות השבוע ואסביר?',
+  'היי {שם}, קוראים לי {אני} ואני מתעסק בפרסום לעסקים של אילוף כלבים. יש לי רעיון איך יותר בעלי כלבים באזור שלך יגיעו אליך. אפשר להתקשר אליך השבוע לכמה דקות?'
+];
+
 const S = { me: null, leads: [], events: [], tab: 'msgs', stage: 'new', mineOnly: true, range: 'week', loaded: false, niche: 'all', reqs: [] };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -181,7 +188,45 @@ const line2 = l => [l.first_name ? l.biz : null, l.city, SHORT[l.niche]].filter(
 const head = (name, done, goal, sub) => `<div class="head"><h1>${name}</h1><div class="count"><b>${done}</b><span>/${goal}</span></div></div>
   <div class="bar"><i style="width:${Math.min(100, done / goal * 100)}%"></i></div>${whoBar()}<p class="hint">${sub}</p>`;
 
-function fillTpl(l) { return (TPL[l.niche] || TPL.org).replace('{אני}', nm(l.owner)).replace('{שם}', (l.first_name || '').trim()).replace(/היי\s*,/, 'היי,'); }
+const isMine = l => !!myNiche() && l.owner === S.me.name && l.niche === myNiche();
+const sentBy = name => S.events.filter(e => e.kind === 'msg' && e.result === 'sent' && e.for_owner === name).length;
+/* which wording this lead gets: stays the same while the ones above it are being sent */
+function verOf(l) { const i = msgQueue(l.owner).findIndex(x => x.id === l.id); return (sentBy(l.owner) + Math.max(0, i)) % DOG_V.length; }
+/* on a computer: open the WhatsApp app itself, with no extra browser tab */
+const fastSend = l => isMine(l) && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1);
+function sendAttrs(l) {
+  const q = `${isMine(l) ? ` data-ver="${verOf(l)}"` : ''} data-sent="${l.id}"`, text = encodeURIComponent(fillTpl(l));
+  return fastSend(l) ? `href="whatsapp://send?phone=${intl(l.phone)}&text=${text}"${q}` : `href="https://wa.me/${intl(l.phone)}?text=${text}" target="_blank" rel="noopener"${q}`;
+}
+const verTag = l => isMine(l) ? `<div class="ls">גרסה ${verOf(l) + 1}</div>` : '';
+/* after a fast send: the lead is already marked as sent; fix it here if it was not */
+function lastBar(owner) {
+  const l = S.lastSent && byId(S.lastSent.id); if (!l || !isMine(l) || l.owner !== owner || !l.last_msg_at) return '';
+  return `<div class="card mt2"><div><b>✓ נרשם שנשלח: ${title(l)}</b></div><div class="row mt"><button class="btn" style="flex:1" data-unsend="${l.id}">לא נשלח</button><button class="btn" style="flex:1" data-unsend="${l.id}" data-nw="1">אין וואטסאפ</button></div></div>`;
+}
+async function unsend(id, nowa) {
+  const l = byId(id), p = S.lastSent; if (!l || !p || p.id !== id) return;
+  const evs = S.events.filter(e => e.lead_id === id && e.kind === 'msg' && e.result === 'sent' && new Date(e.at) >= p.at - 6e4).map(e => e.id);
+  const patch = { stage: p.stage, last_msg_at: null, hook: null, ...(nowa ? { no_whatsapp: true } : {}) };
+  try {
+    await updateLead(id, patch);
+    if (evs.length) { const { error } = await sb.from('events').delete().in('id', evs); if (error) throw error; }
+    Object.assign(l, patch); S.events = S.events.filter(e => !evs.includes(e.id)); S.lastSent = null; $('#toast').hidden = true; render();
+  } catch (err) { toast('לא נשמר: ' + err.message); }
+}
+/* summary of שלו: how each wording is doing */
+function verStats() {
+  if (!myNiche()) return '';
+  const rows = DOG_V.map((_, i) => {
+    const ls = S.leads.filter(l => isMine(l) && l.hook === 'v' + (i + 1)), ids = new Set(ls.map(l => l.id));
+    const rep = new Set(S.events.filter(e => ids.has(e.lead_id) && ((e.kind === 'msg' && e.result === 'replied') || e.result === 'booked' || e.result === 'sales' || e.result === 'won')).map(e => e.lead_id)).size;
+    return `<div class="kv"><span>גרסה ${i + 1} · נשלחו ${ls.length}</span><b>${rep} הגיבו או קבעו${ls.length ? ` · ${Math.round(rep / ls.length * 100)}%` : ''}</b></div>`;
+  }).join('');
+  return `<h2 class="mt2">איזו הודעה עובדת</h2><div class="card mt">${rows}</div>`;
+}
+const replied = l => S.events.some(e => e.lead_id === l.id && e.kind === 'msg' && e.result === 'replied');
+
+function fillTpl(l) { return (isMine(l) ? DOG_V[verOf(l)] : TPL[l.niche] || TPL.org).replace('{אני}', nm(l.owner)).replace('{שם}', (l.first_name || '').trim()).replace(/היי\s*,/, 'היי,'); }
 function reqBlock(owner, few) {
   if (owner !== myName()) return '';
   const open = (S.reqs || []).filter(r => r.owner === owner && (r.status === 'pending' || r.status === 'working'));
@@ -199,11 +244,11 @@ function sentToday(owner) {
 function viewMsgs() {
   const owner = viewName(), q = msgQueue(owner), c = counts(owner, today());
   const cards = q.slice(0, 30).map(l => `<div class="card lead">
-      <div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div>${l.note ? `<div class="ln">${esc(l.note)}</div>` : ''}${igLink(l)}
-      <div class="row mt"><a class="btn primary lg" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח</a><button class="btn lg" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('');
+      <div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div>${l.note ? `<div class="ln">${esc(l.note)}</div>` : ''}${verTag(l)}${igLink(l)}
+      <div class="row mt"><a class="btn primary lg" style="flex:1" ${sendAttrs(l)}>${ICON.wa}שלח</a><button class="btn lg" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('');
   return `${head('הודעות', c.msg, GOALS.msg, `${q.length} עסקים שעוד לא קיבלו הודעה`)}
   ${reqBlock(owner, q.length < 25)}
-  ${sentToday(owner)}
+  ${sentToday(owner)}${lastBar(owner)}
   <div class="list mt2">${cards || '<p class="empty">אין לידים לשליחה כרגע</p>'}</div>`;
 }
 
@@ -245,7 +290,7 @@ function viewSum() {
   <h2 class="mt2">השבוע</h2>
   <div class="grid2 mt">${person(n)}${person(other)}</div>
   ${income ? `<div class="card mt between"><span>הכנסות השבוע</span><b style="color:var(--acc);font-size:22px">${income.toLocaleString('he-IL')} ₪</b></div>` : ''}
-  <p class="empty" style="margin-top:28px;font-size:13px">מחובר כ${esc(nm(S.me.name))} · גרסה ${VERSION} · <a href="#" id="logout">יציאה</a></p>`;
+  ${verStats()}<p class="empty" style="margin-top:28px;font-size:13px">מחובר כ${esc(nm(S.me.name))} · גרסה ${VERSION} · <a href="#" id="logout">יציאה</a></p>`;
 }
 
 /* ---------- lead sheet ---------- */
@@ -255,10 +300,11 @@ function openLead(id) {
   sheet(`<div class="lt" style="font-size:26px">${title(l)}</div><div class="ls">${line2(l)}</div>
   <div class="ln">${esc(STAGE_NAME[l.stage])}${l.note ? ' · ' + esc(l.note) : ''}</div>
   <a class="btn primary lg full mt2" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר · <span dir="ltr">${esc(l.phone)}</span></a>
-  <div class="row mt">${canMsg ? `<a class="btn lg" style="flex:1" href="https://wa.me/${intl(l.phone)}?text=${encodeURIComponent(fillTpl(l))}" target="_blank" rel="noopener" data-sent="${l.id}">${ICON.wa}שלח הודעה</a>` : `<a class="btn lg" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener">${ICON.wa}וואטסאפ</a>`}
+  <div class="row mt">${canMsg ? `<a class="btn lg" style="flex:1" ${sendAttrs(l)}>${ICON.wa}שלח הודעה</a>` : `<a class="btn lg" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener">${ICON.wa}וואטסאפ</a>`}
     <a class="btn lg" style="flex:1" href="https://www.google.com/search?q=${encodeURIComponent(l.biz + ' ' + (l.city || ''))}" target="_blank" rel="noopener">${ICON.web}גוגל</a></div><a class="btn lg full mt" href="${igHref(l)}" target="_blank" rel="noopener">${ICON.ig}${igUrl(l.ig) ? 'אינסטגרם' : 'חפש באינסטגרם'}</a>
   <div class="sh-label">מה קרה?</div>
-  <div class="stack">
+  <div class="stack">${isMine(l) && l.last_msg_at ? `
+    <button class="btn lg ${replied(l) ? 'primary' : ''}" data-replied="${l.id}">💬 ענה להודעה</button>` : ''}
     <button class="btn lg ${l.stage === 'sales' ? 'primary' : ''}" data-setstage="sales" data-id="${l.id}">📅 קבענו שיחת מכירה</button>
     <button class="btn lg ${l.stage === 'won' ? 'primary' : ''}" data-setstage="won" data-id="${l.id}">🎉 סגרנו עסקה</button>
     <button class="btn lg danger ${l.stage === 'lost' ? 'on' : ''}" data-setstage="lost" data-id="${l.id}">לא רלוונטי</button>
@@ -342,7 +388,7 @@ const RES = {
 };
 let pendingCall = null;
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-tab],[data-tab-go],[data-who],[data-showsent],[data-niche],[data-rqopen],[data-rqn],[data-rqa],[data-rqsend],[data-rqcancel],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add]');
+  const t = e.target.closest('[data-tab],[data-tab-go],[data-who],[data-showsent],[data-niche],[data-rqopen],[data-rqn],[data-rqa],[data-rqsend],[data-rqcancel],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add],[data-unsend],[data-replied]');
   if (e.target.id === 'logout') { e.preventDefault(); await sb.auth.signOut(); location.reload(); return; }
   if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
   const d = t.dataset;
@@ -364,7 +410,16 @@ document.addEventListener('click', async e => {
   if (d.range) { S.range = d.range; render(); return; }
   if (d.open) { openLead(d.open); return; }
   if (d.call) { pendingCall = { id: d.call, at: Date.now() }; try { localStorage.setItem('pendingCall', JSON.stringify(pendingCall)); } catch (_) {} closeSheet(); return; }
-  if (d.sent) { const l = byId(d.sent); if (l && ['new', 'called'].includes(l.stage) && !l.last_msg_at) { pendingMsg = { id: l.id, at: Date.now() }; try { localStorage.setItem('pendingMsg', JSON.stringify(pendingMsg)); } catch (_) {} } closeSheet(); return; }
+  if (d.unsend) { await unsend(d.unsend, !!d.nw); return; }
+  if (d.replied) { const l = byId(d.replied); closeSheet(); if (!replied(l)) await act(l, { hook: l.hook ?? null }, 'msg', 'replied', 'נרשם שענה'); return; }
+  if (d.sent && fastSend(byId(d.sent))) {
+    e.preventDefault(); const l = byId(d.sent);
+    // a double click must not send to the next lead that just moved up
+    if (l.last_msg_at || (S.lastSent && Date.now() - S.lastSent.at < 1200)) return;
+    S.lastSent = { id: l.id, at: Date.now(), stage: l.stage }; location.href = t.href; closeSheet();
+    act(l, { stage: l.stage === 'new' ? 'contacted' : l.stage, last_msg_at: new Date().toISOString(), hook: 'v' + (+d.ver + 1) }, 'msg', 'sent', 'נספרה פנייה'); return;
+  }
+  if (d.sent) { const l = byId(d.sent); if (l && ['new', 'called'].includes(l.stage) && !l.last_msg_at) { pendingMsg = { id: l.id, at: Date.now(), ver: d.ver }; try { localStorage.setItem('pendingMsg', JSON.stringify(pendingMsg)); } catch (_) {} } closeSheet(); return; }
   if (d.nowa) { const l = byId(d.nowa); act(l, { no_whatsapp: true }, null, null, 'סומן: אין וואטסאפ'); return; }
   if (d.close) { closeSheet(); return; }
   if (d.res) {
@@ -401,17 +456,17 @@ document.addEventListener('visibilitychange', () => {
   let p = pendingCall; if (!p) { try { p = JSON.parse(localStorage.getItem('pendingCall') || 'null'); } catch (_) {} }
   if (p && Date.now() - p.at > 2500 && Date.now() - p.at < 3 * 3600e3) { pendingCall = null; try { localStorage.removeItem('pendingCall'); } catch (_) {} afterCall(p.id); }
   let m = pendingMsg; if (!m) { try { m = JSON.parse(localStorage.getItem('pendingMsg') || 'null'); } catch (_) {} }
-  if (m && Date.now() - m.at > 1500 && Date.now() - m.at < 3 * 3600e3) { pendingMsg = null; try { localStorage.removeItem('pendingMsg'); } catch (_) {} askSent(m.id); }
+  if (m && Date.now() - m.at > 1500 && Date.now() - m.at < 3 * 3600e3) { pendingMsg = null; try { localStorage.removeItem('pendingMsg'); } catch (_) {} askSent(m.id, m.ver); }
 });
 let pendingMsg = null;
-function askSent(id) {
+function askSent(id, ver) {
   const l = byId(id); if (!l || !['new', 'called'].includes(l.stage) || l.last_msg_at) return;
   const t = $('#toast'); clearTimeout(toastT);
   t.innerHTML = `<span>נשלח ל${esc(l.first_name || l.biz)}?</span><div class="row" style="gap:6px"><button data-q="no">לא</button><button data-q="nowa">אין וואטסאפ</button><button data-q="yes" class="acc">נשלח ✓</button></div>`;
   t.classList.add('ask'); t.hidden = false;
   t.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
     t.hidden = true; t.classList.remove('ask'); const q = b.dataset.q;
-    if (q === 'yes' && !byId(l.id).last_msg_at) act(l, { stage: l.stage === 'new' ? 'contacted' : l.stage, last_msg_at: new Date().toISOString() }, 'msg', 'sent', 'נספרה פנייה');
+    if (q === 'yes' && !byId(l.id).last_msg_at) act(l, { stage: l.stage === 'new' ? 'contacted' : l.stage, last_msg_at: new Date().toISOString(), ...(ver ? { hook: 'v' + (+ver + 1) } : {}) }, 'msg', 'sent', 'נספרה פנייה');
     if (q === 'nowa') act(l, { no_whatsapp: true }, null, null, 'סומן: אין וואטסאפ');
   });
 }
@@ -458,7 +513,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 27;
+const VERSION = 28;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
