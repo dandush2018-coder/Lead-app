@@ -16,7 +16,7 @@ const TPL = {
   dog: 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם בעסקים של אילוף כלבים. יש לי רעיון איך להביא לך יותר פניות ולקוחות מבעלי גורים וכלבים עם בעיות התנהגות, מתאים לך שנדבר בשיחה כמה דקות השבוע?',
   clean: 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם בעסקים של ניקיון. יש לי רעיון איך להביא לך יותר פניות ולקוחות לניקיון אחרי שיפוץ וניקיון יסודי, מתאים לך שנדבר בשיחה כמה דקות השבוע?',
   /* טיוטה – מחכה לאישור של דניאל */
-  ther: 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר למטפלים רגשיים וזוגיים להביא יותר מטופלים. יש לי רעיון איך לבנות לך קהילה קטנה של אנשים שמכירים אותך וסומכים עליך, שממנה מגיעים מטופלים חדשים. מתאים לך שנדבר כמה דקות השבוע?'
+  ther: 'היי {שם}, מה קורהה? קוראים לי {אני}, אני מהצוות של יקיר מוכתר, אנחנו מלווים מטפלים ועצמאים בשיווק ומכירות. שאלה קצרה, רוב המטופלים שלך מגיעים מהמלצות, או שיש לך גם דרך קבועה להביא פניות חדשות?'
 };
 
 /* שלו only: 3 wordings of the dog message, used in turn, to learn which one works best. The one sent is kept in leads.hook (v1/v2/v3) */
@@ -522,7 +522,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 29;
+const VERSION = 30;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
