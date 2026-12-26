@@ -1,5 +1,5 @@
 /* הכסף שלי – כל אחד רואה רק את הכסף שלו (RLS לפי המשתמש) */
-const VERSION = 2;
+const VERSION = 3;
 const SUPA_URL = 'https://wkomnfjhznzsnldynuzd.supabase.co';
 const SUPA_KEY = 'sb_publishable_58D5ltNJwxqJXBv5_e7IyA_QvSwe6z6';
 const sb = supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'money-auth' } });
@@ -88,6 +88,7 @@ function vHome() {
     : `<div class="empty">עוד אין הוצאות בחודש הזה.<br>לוחצים על + כדי להוסיף.</div>`}
   ${cats.length ? '<p class="hint mt">לחיצה על קטגוריה קובעת לה תקרה לחודש.</p>' : ''}
   <button class="side mt2" data-owe><span>↩️ ${S.goal?.owe_to ? `להחזיר ל${esc(S.goal.owe_to)}` : 'כסף שאני צריך להחזיר'}</span><b>${ils(Math.max(0, S.owe))}</b></button>
+  <button class="side" data-applepay><span>📱 רישום קניות אוטומטי (Apple Pay)</span><b>›</b></button>
   <p class="hint mt2" style="text-align:center">מחובר כ-${esc(S.user.email)} · <button data-logout style="border:0;background:none;color:var(--mute);text-decoration:underline;padding:0">יציאה</button></p>`;
 }
 
@@ -95,7 +96,7 @@ function vList() {
   if (!S.tx.length) return `<h1>תנועות</h1><p class="sub">${monthName(S.month)}</p><div class="empty">אין עדיין תנועות.<br>לוחצים על + כדי להוסיף.</div>`;
   const days = {}; S.tx.forEach(t => (days[t.day] = days[t.day] || []).push(t));
   return `<h1>תנועות</h1><p class="sub">${monthName(S.month)} · ${S.tx.length} תנועות</p>` + Object.entries(days).map(([d, list]) =>
-    `<div class="day">${dayLabel(d)}</div>` + list.map(t => { const c = catOf(t.kind, t.category); return `<button class="tx" data-tx="${t.id}"><span class="e">${c[1]}</span><div class="n"><div class="t">${esc(t.note || c[2])}</div><div class="s">${esc(c[2])}${t.source === 'card' || t.pay === 'card' ? ' · אשראי' : t.pay === 'bit' ? ' · ביט' : t.source === 'sub' ? ' · נרשם לבד' : ''}${t.biz ? ' · 💼 עסק' : ''}${t.owe ? ' · להחזיר' : ''}</div></div><span class="a ${t.kind === 'in' ? 'in' : ''}"><bdi dir="ltr">${t.kind === 'in' ? '+' : '−'}${ils(t.amount)}</bdi></span></button>`; }).join('')).join('');
+    `<div class="day">${dayLabel(d)}</div>` + list.map(t => { const c = catOf(t.kind, t.category); return `<button class="tx" data-tx="${t.id}"><span class="e">${c[1]}</span><div class="n"><div class="t">${esc(t.note || c[2])}</div><div class="s">${esc(c[2])}${t.source === 'card' || (t.pay === 'card' && t.source !== 'applepay') ? ' · אשראי' : t.pay === 'bit' ? ' · ביט' : ['sub', 'applepay'].includes(t.source) ? ' · נרשם לבד' : ''}${t.biz ? ' · 💼 עסק' : ''}${t.owe ? ' · להחזיר' : ''}</div></div><span class="a ${t.kind === 'in' ? 'in' : ''}"><bdi dir="ltr">${t.kind === 'in' ? '+' : '−'}${ils(t.amount)}</bdi></span></button>`; }).join('')).join('');
 }
 
 function vSubs() {
@@ -238,6 +239,24 @@ async function saveRepay() {
   closeSheet(); await loadOwe(); render(); toast('סומן ✓');
 }
 
+/* חיבור Apple Pay: קישור אישי שרק מוסיף הוצאות לחשבון הזה */
+async function openPay() {
+  let { data, error } = await sb.from('money_keys').select('*').maybeSingle();
+  if (!data && !error) ({ data, error } = await sb.from('money_keys').insert({}).select().single());
+  if (error || !data) return toast('בעיה בטעינה, נסה שוב');
+  S.payUrl = `${SUPA_URL}/functions/v1/pay?k=${data.key}`;
+  const last = data.last_used && new Date(data.last_used).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+  sheet(`<h2>📱 רישום קניות אוטומטי</h2>
+  <p class="hint">מחברים פעם אחת באפליקציית "קיצורים" באייפון, ומשם כל תשלום ב-Apple Pay נרשם פה לבד.</p>
+  <div class="soon mt">${last ? `✅ עובד · קנייה אחרונה: ${last}` : '⏳ עוד לא הגיעה קנייה'}</div>
+  <button class="btn primary mt2" data-copypay>העתקת הקישור האישי</button>
+  <p class="hint mt">הקישור הזה רק שלך. לא לשלוח אותו לאף אחד.</p>`);
+}
+async function copyPay(b) {
+  try { await navigator.clipboard.writeText(S.payUrl); b.textContent = 'הועתק ✓'; }
+  catch (e) { b.insertAdjacentHTML('afterend', `<input class="inp mt" dir="ltr" readonly value="${esc(S.payUrl)}">`); toast('ללחוץ לחיצה ארוכה ולהעתיק'); }
+}
+
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {
   if (Date.now() - closedAt < 400) return; // לחיצה כפולה לא עוברת למסך שמאחור
@@ -250,6 +269,8 @@ document.addEventListener('click', async e => {
   if (d.cat) { readAdd(); S.add.category = d.cat; if (['tools', 'haircut', 'agency', 'yakir'].includes(d.cat)) S.add.biz = true; return drawAdd(); }
   if (d.flag) { readAdd(); S.add[d.flag] = !S.add[d.flag]; return drawAdd(); }
   if (d.toggle !== undefined) return b.classList.toggle('on');
+  if (d.applepay !== undefined) return openPay();
+  if (d.copypay !== undefined) return copyPay(b);
   if (d.hc !== undefined) return openHc();
   if (d.hstep) { readHc(); const [k, n] = d.hstep.split(':'); S.hc[k] = Math.max(0, S.hc[k] + +n); return drawHc(); }
   if (d.cap) return openCap(d.cap);
