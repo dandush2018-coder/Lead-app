@@ -1,0 +1,213 @@
+/* הכסף שלי – כל אחד רואה רק את הכסף שלו (RLS לפי המשתמש) */
+const VERSION = 1;
+const SUPA_URL = 'https://wkomnfjhznzsnldynuzd.supabase.co';
+const SUPA_KEY = 'sb_publishable_58D5ltNJwxqJXBv5_e7IyA_QvSwe6z6';
+const sb = supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'money-auth' } });
+
+const OUT = [['food','🍔','אוכל'],['transport','⛽','דלק ותחבורה'],['fun','🎉','בילויים'],['clothes','👕','בגדים'],['gym','💪','כושר'],['phone','📱','טלפון'],['home','🏠','בית'],['gifts','🎁','מתנות'],['other','📦','אחר']];
+const IN = [['haircut','💈','תספורות'],['work','💼','משכורת'],['agency','📣','סוכנות'],['yakir','🤝','עמלות'],['gift','🎁','מתנה'],['other','💰','אחר']];
+const catOf = (kind, k) => (kind === 'in' ? IN : OUT).find(c => c[0] === k) || ['other', kind === 'in' ? '💰' : '📦', k || 'אחר'];
+const MONTHS = ['ינואר','פברואר','מרץ','אפריל','מאי','יוני','יולי','אוגוסט','ספטמבר','אוקטובר','נובמבר','דצמבר'];
+
+const S = { tab: 'home', user: null, month: null, tx: [], subs: [], goal: null, add: null };
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ils = n => '₪' + Math.round(Math.abs(n)).toLocaleString('he-IL');
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+const curMonth = () => today().slice(0, 7);
+const monthName = m => MONTHS[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4);
+const shiftMonth = (m, d) => { const [y, mo] = m.split('-').map(Number); const t = new Date(y, mo - 1 + d, 1); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0'); };
+const dayLabel = d => { if (d === today()) return 'היום'; const y = new Date(today()); y.setDate(y.getDate() - 1); if (d === y.toLocaleDateString('en-CA')) return 'אתמול'; const [Y, M, D] = d.split('-'); return `${+D}.${+M}`; };
+function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 1800); }
+
+/* ---------- data ---------- */
+async function loadMonth() {
+  const from = S.month + '-01', to = shiftMonth(S.month, 1) + '-01';
+  const { data, error } = await sb.from('money_tx').select('*').gte('day', from).lt('day', to).order('day', { ascending: false }).order('created_at', { ascending: false });
+  if (error) return toast('בעיה בטעינה');
+  S.tx = data || [];
+}
+async function loadAll() {
+  const [a, b] = await Promise.all([sb.from('money_subs').select('*').order('amount', { ascending: false }), sb.from('money_goal').select('*').maybeSingle()]);
+  S.subs = a.data || []; S.goal = b.data || null;
+  await loadMonth();
+}
+const sum = (kind) => S.tx.filter(t => t.kind === kind).reduce((s, t) => s + +t.amount, 0);
+const subsTotal = () => S.subs.reduce((s, x) => s + +x.amount, 0);
+
+/* ---------- views ---------- */
+function vHome() {
+  const inc = sum('in'), out = sum('out'), left = inc - out;
+  const isNow = S.month === curMonth();
+  const byCat = {}; S.tx.filter(t => t.kind === 'out').forEach(t => byCat[t.category] = (byCat[t.category] || 0) + +t.amount);
+  const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+  const max = cats[0]?.[1] || 1;
+  const target = +(S.goal?.monthly_save || 0);
+  const pct = target ? Math.max(0, Math.min(100, left / target * 100)) : 0;
+  return `
+  <div class="between"><div><div class="lbl">${isNow ? 'החודש' : 'חודש קודם'}</div><h1>${monthName(S.month)}</h1></div>
+    <div class="mnav"><button data-m="-1">חודש קודם</button>${isNow ? '' : '<button data-m="1">הבא</button>'}</div></div>
+  <div class="card mt2">
+    <div class="lbl">${left >= 0 ? 'נשאר לך' : 'הוצאת יותר ממה שנכנס'}</div>
+    <div class="big ${left < 0 ? 'bad' : ''}"><bdi dir="ltr">${left < 0 ? '−' : ''}${ils(left)}</bdi></div>
+  </div>
+  <div class="grid2 mt">
+    <div class="mini"><div class="lbl">נכנס</div><div class="v in">${ils(inc)}</div></div>
+    <div class="mini"><div class="lbl">יצא</div><div class="v">${ils(out)}</div></div>
+  </div>
+  <button class="card mt" data-goal style="width:100%;text-align:start">
+    ${target ? `<div class="between"><h2>יעד חיסכון</h2><span class="lbl">${ils(Math.max(0, left))} מתוך ${ils(target)}</span></div>
+      <div class="bar mt"><i style="width:${pct}%"></i></div>
+      <div class="hint mt">${left >= target ? 'עמדת ביעד החודש 🎉' : `חסר עוד ${ils(target - Math.max(0, left))} כדי לעמוד ביעד`}</div>`
+    : `<h2>🎯 להגדיר יעד חיסכון</h2><div class="hint">כמה היית רוצה שיישאר לך בסוף כל חודש?</div>`}
+  </button>
+  ${S.subs.length ? `<button class="card mt" data-tab="subs" style="width:100%;text-align:start"><div class="between"><h2>🔁 מנויים</h2><span class="lbl">${ils(subsTotal())} בחודש</span></div><div class="hint">${ils(subsTotal() * 12)} בשנה · ${S.subs.length} מנויים</div></button>` : ''}
+  <h2 class="mt2">על מה הלך הכסף</h2>
+  ${cats.length ? `<div class="card mt">${cats.map(([k, v]) => { const c = catOf('out', k); return `<div class="cat"><span class="e">${c[1]}</span><div class="n">${esc(c[2])}<div class="b"><i style="width:${v / max * 100}%"></i></div></div><span class="a">${ils(v)}</span></div>`; }).join('')}</div>`
+    : `<div class="empty">עוד אין הוצאות בחודש הזה.<br>לוחצים על + כדי להוסיף.</div>`}
+  <p class="hint mt2" style="text-align:center">מחובר כ-${esc(S.user.email)} · <button data-logout style="border:0;background:none;color:var(--mute);text-decoration:underline;padding:0">יציאה</button></p>`;
+}
+
+function vList() {
+  if (!S.tx.length) return `<h1>תנועות</h1><p class="sub">${monthName(S.month)}</p><div class="empty">אין עדיין תנועות.<br>לוחצים על + כדי להוסיף.</div>`;
+  const days = {}; S.tx.forEach(t => (days[t.day] = days[t.day] || []).push(t));
+  return `<h1>תנועות</h1><p class="sub">${monthName(S.month)} · ${S.tx.length} תנועות</p>` + Object.entries(days).map(([d, list]) =>
+    `<div class="day">${dayLabel(d)}</div>` + list.map(t => { const c = catOf(t.kind, t.category); return `<button class="tx" data-tx="${t.id}"><span class="e">${c[1]}</span><div class="n"><div class="t">${esc(t.note || c[2])}</div><div class="s">${esc(c[2])}${t.source === 'card' ? ' · אשראי' : ''}</div></div><span class="a ${t.kind === 'in' ? 'in' : ''}"><bdi dir="ltr">${t.kind === 'in' ? '+' : '−'}${ils(t.amount)}</bdi></span></button>`; }).join('')).join('');
+}
+
+function vSubs() {
+  const tot = subsTotal();
+  return `<h1>מנויים</h1><p class="sub">מה יורד ממך כל חודש</p>
+  <div class="card mt2"><div class="lbl">בחודש</div><div class="big">${ils(tot)}</div><div class="hint mt">כלומר ${ils(tot * 12)} בשנה</div></div>
+  <div class="mt2">${S.subs.length ? S.subs.map(s => `<button class="tx" data-sub="${s.id}"><span class="e">🔁</span><div class="n"><div class="t">${esc(s.name)}</div><div class="s">${s.day_of_month ? `יורד ב-${s.day_of_month} לחודש` : 'כל חודש'}</div></div><span class="a">${ils(s.amount)}</span></button>`).join('') : '<div class="empty">עוד אין מנויים.</div>'}</div>
+  <button class="btn primary mt" data-addsub>+ מנוי חדש</button>
+  ${S.subs.length ? `<p class="hint mt2">💡 עובר על הרשימה פעם בחודש: על כל מנוי שלא השתמשת בו – שווה לשקול לבטל.</p>` : ''}`;
+}
+
+function render() {
+  const v = $('#view');
+  if (!S.user) return;
+  v.innerHTML = S.tab === 'list' ? vList() : S.tab === 'subs' ? vSubs() : vHome();
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
+  $('#fab').hidden = S.tab === 'subs';
+}
+
+/* ---------- sheets ---------- */
+function sheet(html) { const w = $('#sheet'); w.innerHTML = `<div class="sheet"><div class="grab"></div>${html}</div>`; w.hidden = false; document.body.style.overflow = 'hidden'; }
+function closeSheet() { $('#sheet').hidden = true; $('#sheet').innerHTML = ''; document.body.style.overflow = ''; }
+
+function openAdd(t) {
+  S.add = t ? { id: t.id, kind: t.kind, amount: t.amount, category: t.category, note: t.note || '', day: t.day } : { kind: 'out', amount: '', category: '', note: '', day: today() };
+  drawAdd();
+  if (!t) setTimeout(() => $('#amt')?.focus(), 250);
+}
+function drawAdd() {
+  const a = S.add, cats = a.kind === 'in' ? IN : OUT;
+  sheet(`<div class="seg"><button class="${a.kind === 'out' ? 'on' : ''}" data-kind="out">הוצאה</button><button class="${a.kind === 'in' ? 'on' : ''}" data-kind="in">הכנסה</button></div>
+  <input id="amt" class="amt mt2" inputmode="decimal" placeholder="₪0" value="${esc(a.amount)}">
+  <label class="f">על מה?</label>
+  <div class="chips">${cats.map(c => `<button class="chip ${a.category === c[0] ? 'on' : ''}" data-cat="${c[0]}">${c[1]} ${c[2]}</button>`).join('')}</div>
+  <label class="f">הערה (לא חובה)</label><input id="note" class="inp" placeholder="${a.kind === 'in' ? 'למשל: 3 תספורות' : 'למשל: פיצה עם החבר׳ה'}" value="${esc(a.note)}">
+  <label class="f">תאריך</label><input id="day" class="inp" type="date" value="${a.day}">
+  <button class="btn primary mt2" data-save>${a.id ? 'שמירה' : 'הוספה'}</button>
+  ${a.id ? '<button class="btn danger mt" data-del>מחיקה</button>' : ''}`);
+}
+function readAdd() { const a = S.add; a.amount = $('#amt').value.replace(',', '.').replace(/[^\d.]/g, ''); a.note = $('#note').value.trim(); a.day = $('#day').value || today(); }
+
+async function saveAdd() {
+  readAdd(); const a = S.add, amount = +a.amount;
+  if (!amount || amount <= 0) return toast('כמה כסף?');
+  if (!a.category) return toast('על מה? בוחרים קטגוריה');
+  const row = { kind: a.kind, amount, category: a.category, note: a.note || null, day: a.day };
+  const { error } = a.id ? await sb.from('money_tx').update(row).eq('id', a.id) : await sb.from('money_tx').insert(row);
+  if (error) return toast('לא נשמר, נסה שוב');
+  closeSheet(); toast(a.id ? 'עודכן ✓' : a.kind === 'in' ? 'נכנס ✓' : 'נרשם ✓');
+  S.month = a.day.slice(0, 7) === S.month ? S.month : S.month; await loadMonth(); render();
+}
+
+function openGoal() {
+  const g = S.goal || {};
+  sheet(`<h2>יעד חיסכון</h2><p class="hint">כמה כסף היית רוצה שיישאר לך בסוף כל חודש? אפשר להתחיל קטן.</p>
+  <input id="gm" class="amt mt" inputmode="decimal" placeholder="₪0" value="${esc(g.monthly_save ?? '')}">
+  <label class="f">חוסך בשביל משהו? (לא חובה)</label><input id="gn" class="inp" placeholder="למשל: רישיון נהיגה" value="${esc(g.goal_name ?? '')}">
+  <button class="btn primary mt2" data-savegoal>שמירה</button>`);
+}
+async function saveGoal() {
+  const m = +$('#gm').value.replace(/[^\d.]/g, '');
+  const { error } = await sb.from('money_goal').upsert({ user_id: S.user.id, monthly_save: m || null, goal_name: $('#gn').value.trim() || null, updated_at: new Date().toISOString() });
+  if (error) return toast('לא נשמר');
+  closeSheet(); await loadAll(); render(); toast('היעד נשמר ✓');
+}
+
+function openSub(s) {
+  S.sub = s || {};
+  sheet(`<h2>${s ? 'מנוי' : 'מנוי חדש'}</h2>
+  <label class="f">שם</label><input id="sn" class="inp" placeholder="למשל: ספוטיפיי" value="${esc(s?.name ?? '')}">
+  <label class="f">כמה בחודש (₪)</label><input id="sa" class="inp" inputmode="decimal" value="${esc(s?.amount ?? '')}">
+  <label class="f">באיזה יום בחודש יורד? (לא חובה)</label><input id="sd" class="inp" inputmode="numeric" placeholder="1–31" value="${esc(s?.day_of_month ?? '')}">
+  <button class="btn primary mt2" data-savesub>שמירה</button>
+  ${s ? '<button class="btn danger mt" data-delsub>מחיקה</button>' : ''}`);
+}
+async function saveSub() {
+  const name = $('#sn').value.trim(), amount = +$('#sa').value.replace(/[^\d.]/g, ''), d = parseInt($('#sd').value, 10);
+  if (!name || !amount) return toast('צריך שם וסכום');
+  const row = { name, amount, day_of_month: d >= 1 && d <= 31 ? d : null };
+  const { error } = S.sub.id ? await sb.from('money_subs').update(row).eq('id', S.sub.id) : await sb.from('money_subs').insert(row);
+  if (error) return toast('לא נשמר');
+  closeSheet(); await loadAll(); render(); toast('נשמר ✓');
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button, [data-goal]'); if (!b) { if (e.target.id === 'sheet') closeSheet(); return; }
+  const d = b.dataset;
+  if (d.tab) { S.tab = d.tab; render(); scrollTo(0, 0); return; }
+  if (d.m) { S.month = shiftMonth(S.month, +d.m); await loadMonth(); render(); return; }
+  if (b.id === 'fab') return openAdd();
+  if (d.kind) { readAdd(); S.add.kind = d.kind; S.add.category = ''; return drawAdd(); }
+  if (d.cat) { readAdd(); S.add.category = d.cat; return drawAdd(); }
+  if (d.save !== undefined) return saveAdd();
+  if (d.del !== undefined) { if (!confirm('למחוק את התנועה?')) return; await sb.from('money_tx').delete().eq('id', S.add.id); closeSheet(); await loadMonth(); render(); return toast('נמחק'); }
+  if (d.tx) return openAdd(S.tx.find(t => t.id === d.tx));
+  if (d.goal !== undefined) return openGoal();
+  if (d.savegoal !== undefined) return saveGoal();
+  if (d.addsub !== undefined) return openSub();
+  if (d.sub) return openSub(S.subs.find(s => s.id === d.sub));
+  if (d.savesub !== undefined) return saveSub();
+  if (d.delsub !== undefined) { if (!confirm('למחוק את המנוי?')) return; await sb.from('money_subs').delete().eq('id', S.sub.id); closeSheet(); await loadAll(); render(); return toast('נמחק'); }
+  if (d.logout !== undefined) { await sb.auth.signOut(); location.reload(); }
+});
+// swipe the sheet down to close
+let sy = null;
+$('#sheet').addEventListener('touchstart', e => { const s = e.target.closest('.sheet'); sy = s && s.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
+$('#sheet').addEventListener('touchend', e => { if (sy !== null && e.changedTouches[0].clientY - sy > 90) closeSheet(); sy = null; }, { passive: true });
+
+/* ---------- login ---------- */
+function vLogin() {
+  $('#tabs').hidden = true; $('#fab').hidden = true;
+  $('#view').innerHTML = `<div class="login"><div style="font-size:54px">₪</div><h1>הכסף שלי</h1><p class="sub">כל אחד רואה רק את הכסף שלו.</p>
+  <label class="f">אימייל</label><input id="em" class="inp" type="email" autocomplete="email" dir="ltr">
+  <label class="f">סיסמה</label><input id="pw" class="inp" type="password" autocomplete="current-password" dir="ltr">
+  <button class="btn primary mt2" id="loginBtn">כניסה</button>
+  <button class="btn mt" id="signupBtn">פעם ראשונה? יצירת חשבון</button>
+  <p class="hint mt" id="lmsg"></p>
+  <p class="hint mt">יש לך כבר חשבון באפליקציית הלידים? אותו אימייל ואותה סיסמה.</p></div>`;
+  $('#loginBtn').onclick = async () => { const { error } = await sb.auth.signInWithPassword({ email: $('#em').value.trim(), password: $('#pw').value }); if (error) $('#lmsg').textContent = error.message.includes('confirm') ? 'צריך קודם לאשר את המייל שקיבלת.' : 'אימייל או סיסמה לא נכונים.'; };
+  $('#signupBtn').onclick = async () => { const em = $('#em').value.trim(), pw = $('#pw').value; if (pw.length < 6) return $('#lmsg').textContent = 'סיסמה של לפחות 6 תווים.'; const { error } = await sb.auth.signUp({ email: em, password: pw, options: { emailRedirectTo: location.href.split('#')[0] } }); $('#lmsg').textContent = error ? error.message : 'נשלח מייל אישור. אם הקישור בו לא נפתח – זה בסדר, תגידו לדניאל ואני אאשר.'; };
+}
+
+let booted = false;
+async function boot(session) {
+  S.user = session.user; S.month = curMonth();
+  $('#tabs').hidden = false;
+  $('#view').innerHTML = '<div class="empty">טוען…</div>';
+  await loadAll(); render();
+}
+sb.auth.onAuthStateChange((ev, session) => { if (session && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.user = null; vLogin(); } });
+sb.auth.getSession().then(({ data }) => { if (!data.session) vLogin(); });
+document.addEventListener('visibilitychange', async () => { if (!document.hidden && S.user) { await loadAll(); render(); } });
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => document.addEventListener('visibilitychange', () => !document.hidden && r.update()));
+  let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+}
