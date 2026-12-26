@@ -1,15 +1,15 @@
 /* הכסף שלי – כל אחד רואה רק את הכסף שלו (RLS לפי המשתמש) */
-const VERSION = 1;
+const VERSION = 2;
 const SUPA_URL = 'https://wkomnfjhznzsnldynuzd.supabase.co';
 const SUPA_KEY = 'sb_publishable_58D5ltNJwxqJXBv5_e7IyA_QvSwe6z6';
 const sb = supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'money-auth' } });
 
-const OUT = [['food','🍔','אוכל'],['transport','⛽','דלק ותחבורה'],['fun','🎉','בילויים'],['clothes','👕','בגדים'],['gym','💪','כושר'],['phone','📱','טלפון'],['home','🏠','בית'],['gifts','🎁','מתנות'],['other','📦','אחר']];
+const OUT = [['food','🍔','אוכל בחוץ'],['transport','⛽','דלק ותחבורה'],['fun','🎉','בילויים'],['clothes','👕','בגדים'],['gym','💪','כושר'],['phone','📱','טלפון'],['home','🏠','בית'],['tools','🧰','כלים לעסק'],['subs','🔁','מנויים'],['gifts','🎁','מתנות'],['other','📦','אחר']];
 const IN = [['haircut','💈','תספורות'],['work','💼','משכורת'],['agency','📣','סוכנות'],['yakir','🤝','עמלות'],['gift','🎁','מתנה'],['other','💰','אחר']];
 const catOf = (kind, k) => (kind === 'in' ? IN : OUT).find(c => c[0] === k) || ['other', kind === 'in' ? '💰' : '📦', k || 'אחר'];
 const MONTHS = ['ינואר','פברואר','מרץ','אפריל','מאי','יוני','יולי','אוגוסט','ספטמבר','אוקטובר','נובמבר','דצמבר'];
 
-const S = { tab: 'home', user: null, month: null, tx: [], subs: [], goal: null, add: null };
+const S = { tab: 'home', user: null, month: null, tx: [], subs: [], goal: null, add: null, caps: [], owe: 0, hc: null };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ils = n => '₪' + Math.round(Math.abs(n)).toLocaleString('he-IL');
@@ -28,9 +28,24 @@ async function loadMonth() {
   S.tx = data || [];
 }
 async function loadAll() {
-  const [a, b] = await Promise.all([sb.from('money_subs').select('*').order('amount', { ascending: false }), sb.from('money_goal').select('*').maybeSingle()]);
-  S.subs = a.data || []; S.goal = b.data || null;
+  const [a, b, c] = await Promise.all([sb.from('money_subs').select('*').order('amount', { ascending: false }), sb.from('money_goal').select('*').maybeSingle(), sb.from('money_caps').select('*'), loadOwe()]);
+  S.subs = a.data || []; S.goal = b.data || null; S.caps = c.data || [];
   await loadMonth();
+}
+async function loadOwe() {
+  const [o, r] = await Promise.all([sb.from('money_tx').select('amount').eq('owe', true), sb.from('money_repay').select('amount')]);
+  const t = x => (x.data || []).reduce((n, i) => n + +i.amount, 0);
+  S.owe = Math.round((t(o) - t(r)) * 100) / 100;
+}
+const capOf = k => +(S.caps.find(c => c.category === k)?.amount || 0);
+/* מנויים שיורדים היום או בשלושת הימים הקרובים */
+function soonSubs() {
+  const [Y, M, D] = today().split('-').map(Number), out = [];
+  for (let i = 0; i <= 3; i++) {
+    const t = new Date(Y, M - 1, D + i), last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
+    S.subs.forEach(x => { if (x.day_of_month && Math.min(x.day_of_month, last) === t.getDate()) out.push({ ...x, when: i === 0 ? 'היום' : i === 1 ? 'מחר' : `בעוד ${i} ימים` }); });
+  }
+  return out;
 }
 const sum = (kind) => S.tx.filter(t => t.kind === kind).reduce((s, t) => s + +t.amount, 0);
 const subsTotal = () => S.subs.reduce((s, x) => s + +x.amount, 0);
@@ -40,6 +55,9 @@ function vHome() {
   const inc = sum('in'), out = sum('out'), left = inc - out;
   const isNow = S.month === curMonth();
   const byCat = {}; S.tx.filter(t => t.kind === 'out').forEach(t => byCat[t.category] = (byCat[t.category] || 0) + +t.amount);
+  S.caps.forEach(c => { if (!(c.category in byCat)) byCat[c.category] = 0; });
+  const bizIn = S.tx.filter(t => t.biz && t.kind === 'in').reduce((n, t) => n + +t.amount, 0), bizOut = S.tx.filter(t => t.biz && t.kind === 'out').reduce((n, t) => n + +t.amount, 0);
+  const soon = isNow ? soonSubs() : [];
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
   const max = cats[0]?.[1] || 1;
   const target = +(S.goal?.monthly_save || 0);
@@ -55,16 +73,21 @@ function vHome() {
     <div class="mini"><div class="lbl">נכנס</div><div class="v in">${ils(inc)}</div></div>
     <div class="mini"><div class="lbl">יצא</div><div class="v">${ils(out)}</div></div>
   </div>
+  ${bizIn || bizOut ? `<p class="hint mt">💼 מתוך זה עסק: נכנס ${ils(bizIn)} · יצא ${ils(bizOut)}</p>` : ''}
+  ${S.goal?.haircuts && isNow ? '<button class="btn primary mt" data-hc>💈 כמה תספורות היו היום?</button>' : ''}
+  ${soon.map(x => `<div class="soon mt">🔔 ${esc(x.name)} יורד ${x.when} · ${ils(x.amount)}</div>`).join('')}
   <button class="card mt" data-goal style="width:100%;text-align:start">
     ${target ? `<div class="between"><h2>יעד חיסכון</h2><span class="lbl">${ils(Math.max(0, left))} מתוך ${ils(target)}</span></div>
       <div class="bar mt"><i style="width:${pct}%"></i></div>
       <div class="hint mt">${left >= target ? 'עמדת ביעד החודש 🎉' : `חסר עוד ${ils(target - Math.max(0, left))} כדי לעמוד ביעד`}</div>`
     : `<h2>🎯 להגדיר יעד חיסכון</h2><div class="hint">כמה היית רוצה שיישאר לך בסוף כל חודש?</div>`}
   </button>
-  ${S.subs.length ? `<button class="card mt" data-tab="subs" style="width:100%;text-align:start"><div class="between"><h2>🔁 מנויים</h2><span class="lbl">${ils(subsTotal())} בחודש</span></div><div class="hint">${ils(subsTotal() * 12)} בשנה · ${S.subs.length} מנויים</div></button>` : ''}
+  ${S.subs.length ? `<button class="card mt" data-tab="subs" style="width:100%;text-align:start"><div class="between"><h2>🔁 מנויים</h2><span class="lbl">${ils(subsTotal())} בחודש</span></div><div class="hint">${ils(subsTotal() * 12)} בשנה · ${S.subs.length === 1 ? 'מנוי אחד' : S.subs.length + ' מנויים'}</div></button>` : ''}
   <h2 class="mt2">על מה הלך הכסף</h2>
-  ${cats.length ? `<div class="card mt">${cats.map(([k, v]) => { const c = catOf('out', k); return `<div class="cat"><span class="e">${c[1]}</span><div class="n">${esc(c[2])}<div class="b"><i style="width:${v / max * 100}%"></i></div></div><span class="a">${ils(v)}</span></div>`; }).join('')}</div>`
+  ${cats.length ? `<div class="card mt">${cats.map(([k, v]) => { const c = catOf('out', k), cap = capOf(k), over = cap && v > cap; return `<button class="cat" data-cap="${k}"><span class="e">${c[1]}</span><div class="n">${esc(c[2])}<div class="b ${cap ? (over ? 'over' : 'capd') : ''}"><i style="width:${cap ? Math.min(100, v / cap * 100) : v / max * 100}%"></i></div>${cap ? `<div class="s">${over ? `עברת ב-${ils(v - cap)}` : `נשאר ${ils(cap - v)} מתוך ${ils(cap)}`}</div>` : ''}</div><span class="a">${ils(v)}</span></button>`; }).join('')}</div>`
     : `<div class="empty">עוד אין הוצאות בחודש הזה.<br>לוחצים על + כדי להוסיף.</div>`}
+  ${cats.length ? '<p class="hint mt">לחיצה על קטגוריה קובעת לה תקרה לחודש.</p>' : ''}
+  <button class="side mt2" data-owe><span>↩️ ${S.goal?.owe_to ? `להחזיר ל${esc(S.goal.owe_to)}` : 'כסף שאני צריך להחזיר'}</span><b>${ils(Math.max(0, S.owe))}</b></button>
   <p class="hint mt2" style="text-align:center">מחובר כ-${esc(S.user.email)} · <button data-logout style="border:0;background:none;color:var(--mute);text-decoration:underline;padding:0">יציאה</button></p>`;
 }
 
@@ -72,16 +95,16 @@ function vList() {
   if (!S.tx.length) return `<h1>תנועות</h1><p class="sub">${monthName(S.month)}</p><div class="empty">אין עדיין תנועות.<br>לוחצים על + כדי להוסיף.</div>`;
   const days = {}; S.tx.forEach(t => (days[t.day] = days[t.day] || []).push(t));
   return `<h1>תנועות</h1><p class="sub">${monthName(S.month)} · ${S.tx.length} תנועות</p>` + Object.entries(days).map(([d, list]) =>
-    `<div class="day">${dayLabel(d)}</div>` + list.map(t => { const c = catOf(t.kind, t.category); return `<button class="tx" data-tx="${t.id}"><span class="e">${c[1]}</span><div class="n"><div class="t">${esc(t.note || c[2])}</div><div class="s">${esc(c[2])}${t.source === 'card' ? ' · אשראי' : ''}</div></div><span class="a ${t.kind === 'in' ? 'in' : ''}"><bdi dir="ltr">${t.kind === 'in' ? '+' : '−'}${ils(t.amount)}</bdi></span></button>`; }).join('')).join('');
+    `<div class="day">${dayLabel(d)}</div>` + list.map(t => { const c = catOf(t.kind, t.category); return `<button class="tx" data-tx="${t.id}"><span class="e">${c[1]}</span><div class="n"><div class="t">${esc(t.note || c[2])}</div><div class="s">${esc(c[2])}${t.source === 'card' || t.pay === 'card' ? ' · אשראי' : t.pay === 'bit' ? ' · ביט' : t.source === 'sub' ? ' · נרשם לבד' : ''}${t.biz ? ' · 💼 עסק' : ''}${t.owe ? ' · להחזיר' : ''}</div></div><span class="a ${t.kind === 'in' ? 'in' : ''}"><bdi dir="ltr">${t.kind === 'in' ? '+' : '−'}${ils(t.amount)}</bdi></span></button>`; }).join('')).join('');
 }
 
 function vSubs() {
   const tot = subsTotal();
-  return `<h1>מנויים</h1><p class="sub">מה יורד ממך כל חודש</p>
+  return `<h1>מנויים</h1><p class="sub">מוסיפים פעם אחת, ומשם זה נרשם לבד כל חודש</p>
   <div class="card mt2"><div class="lbl">בחודש</div><div class="big">${ils(tot)}</div><div class="hint mt">כלומר ${ils(tot * 12)} בשנה</div></div>
-  <div class="mt2">${S.subs.length ? S.subs.map(s => `<button class="tx" data-sub="${s.id}"><span class="e">🔁</span><div class="n"><div class="t">${esc(s.name)}</div><div class="s">${s.day_of_month ? `יורד ב-${s.day_of_month} לחודש` : 'כל חודש'}</div></div><span class="a">${ils(s.amount)}</span></button>`).join('') : '<div class="empty">עוד אין מנויים.</div>'}</div>
+  <div class="mt2">${S.subs.length ? S.subs.map(s => `<button class="tx" data-sub="${s.id}"><span class="e">🔁</span><div class="n"><div class="t">${esc(s.name)}</div><div class="s">${s.day_of_month ? `יורד ב-${s.day_of_month} לחודש` : 'כל חודש'}${s.biz ? ' · 💼 עסק' : ''}</div></div><span class="a">${ils(s.amount)}</span></button>`).join('') : '<div class="empty">עוד אין מנויים.</div>'}</div>
   <button class="btn primary mt" data-addsub>+ מנוי חדש</button>
-  ${S.subs.length ? `<p class="hint mt2">💡 עובר על הרשימה פעם בחודש: על כל מנוי שלא השתמשת בו – שווה לשקול לבטל.</p>` : ''}`;
+  ${S.subs.length ? `<p class="hint mt2">💡 יש פה מנוי שלא השתמשת בו החודש? שווה לשקול לבטל.</p>` : ''}`;
 }
 
 function render() {
@@ -93,11 +116,17 @@ function render() {
 }
 
 /* ---------- sheets ---------- */
-function sheet(html) { const w = $('#sheet'); w.innerHTML = `<div class="sheet"><div class="grab"></div>${html}</div>`; w.hidden = false; document.body.style.overflow = 'hidden'; }
-function closeSheet() { $('#sheet').hidden = true; $('#sheet').innerHTML = ''; document.body.style.overflow = ''; }
+let lockY = 0, closedAt = 0;
+function sheet(html) {
+  const w = $('#sheet'), was = !w.hidden, top = was ? w.querySelector('.sheet')?.scrollTop || 0 : 0;
+  w.innerHTML = `<div class="sheet ${was ? 'still' : ''}"><div class="grab"></div>${html}</div>`; w.hidden = false;
+  if (was) w.querySelector('.sheet').scrollTop = top;
+  else { lockY = scrollY; Object.assign(document.body.style, { position: 'fixed', top: -lockY + 'px', left: 0, right: 0 }); }
+}
+function closeSheet() { if ($('#sheet').hidden) return; closedAt = Date.now(); $('#sheet').hidden = true; $('#sheet').innerHTML = ''; Object.assign(document.body.style, { position: '', top: '', left: '', right: '' }); scrollTo(0, lockY); }
 
 function openAdd(t) {
-  S.add = t ? { id: t.id, kind: t.kind, amount: t.amount, category: t.category, note: t.note || '', day: t.day } : { kind: 'out', amount: '', category: '', note: '', day: today() };
+  S.add = t ? { id: t.id, kind: t.kind, amount: t.amount, category: t.category, note: t.note || '', day: t.day, biz: t.biz, owe: t.owe, pay: t.pay } : { kind: 'out', amount: '', category: '', note: '', day: today(), biz: false, owe: false, pay: null };
   drawAdd();
   if (!t) setTimeout(() => $('#amt')?.focus(), 250);
 }
@@ -107,6 +136,7 @@ function drawAdd() {
   <input id="amt" class="amt mt2" inputmode="decimal" placeholder="₪0" value="${esc(a.amount)}">
   <label class="f">על מה?</label>
   <div class="chips">${cats.map(c => `<button class="chip ${a.category === c[0] ? 'on' : ''}" data-cat="${c[0]}">${c[1]} ${c[2]}</button>`).join('')}</div>
+  <div class="chips mt2"><button class="chip ${a.biz ? 'on' : ''}" data-flag="biz">💼 של העסק</button>${a.kind === 'out' ? `<button class="chip ${a.owe ? 'on' : ''}" data-flag="owe">↩️ ${S.goal?.owe_to ? `להחזיר ל${esc(S.goal.owe_to)}` : 'צריך להחזיר'}</button>` : ''}</div>
   <label class="f">הערה (לא חובה)</label><input id="note" class="inp" placeholder="${a.kind === 'in' ? 'למשל: 3 תספורות' : 'למשל: פיצה עם החבר׳ה'}" value="${esc(a.note)}">
   <label class="f">תאריך</label><input id="day" class="inp" type="date" value="${a.day}">
   <button class="btn primary mt2" data-save>${a.id ? 'שמירה' : 'הוספה'}</button>
@@ -118,11 +148,11 @@ async function saveAdd() {
   readAdd(); const a = S.add, amount = +a.amount;
   if (!amount || amount <= 0) return toast('כמה כסף?');
   if (!a.category) return toast('על מה? בוחרים קטגוריה');
-  const row = { kind: a.kind, amount, category: a.category, note: a.note || null, day: a.day };
+  const row = { kind: a.kind, amount, category: a.category, note: a.note || null, day: a.day, biz: !!a.biz, owe: a.kind === 'out' && !!a.owe, pay: a.pay || null };
   const { error } = a.id ? await sb.from('money_tx').update(row).eq('id', a.id) : await sb.from('money_tx').insert(row);
   if (error) return toast('לא נשמר, נסה שוב');
   closeSheet(); toast(a.id ? 'עודכן ✓' : a.kind === 'in' ? 'נכנס ✓' : 'נרשם ✓');
-  S.month = a.day.slice(0, 7) === S.month ? S.month : S.month; await loadMonth(); render();
+  S.month = a.day.slice(0, 7); await Promise.all([loadMonth(), loadOwe()]); render();
 }
 
 function openGoal() {
@@ -145,38 +175,99 @@ function openSub(s) {
   <label class="f">שם</label><input id="sn" class="inp" placeholder="למשל: ספוטיפיי" value="${esc(s?.name ?? '')}">
   <label class="f">כמה בחודש (₪)</label><input id="sa" class="inp" inputmode="decimal" value="${esc(s?.amount ?? '')}">
   <label class="f">באיזה יום בחודש יורד? (לא חובה)</label><input id="sd" class="inp" inputmode="numeric" placeholder="1–31" value="${esc(s?.day_of_month ?? '')}">
+  <div class="chips mt2"><button class="chip ${s?.biz ? 'on' : ''}" id="sbiz" data-toggle>💼 של העסק</button></div>
   <button class="btn primary mt2" data-savesub>שמירה</button>
   ${s ? '<button class="btn danger mt" data-delsub>מחיקה</button>' : ''}`);
 }
 async function saveSub() {
   const name = $('#sn').value.trim(), amount = +$('#sa').value.replace(/[^\d.]/g, ''), d = parseInt($('#sd').value, 10);
   if (!name || !amount) return toast('צריך שם וסכום');
-  const row = { name, amount, day_of_month: d >= 1 && d <= 31 ? d : null };
+  const row = { name, amount, day_of_month: d >= 1 && d <= 31 ? d : null, biz: $('#sbiz').classList.contains('on') };
   const { error } = S.sub.id ? await sb.from('money_subs').update(row).eq('id', S.sub.id) : await sb.from('money_subs').insert(row);
   if (error) return toast('לא נשמר');
   closeSheet(); await loadAll(); render(); toast('נשמר ✓');
 }
 
+/* תספורות: פעם אחת בסוף היום */
+function openHc() { S.hc = { a: 0, b: 0, bit: 0 }; drawHc(); }
+function drawHc() {
+  const h = S.hc, n = h.a + h.b, tot = h.a * 50 + h.b * 80;
+  h.bit = Math.min(h.bit, tot);
+  const step = (k, t, sub) => `<div class="step"><div class="n"><b>${t}</b><div class="s">${sub}</div></div><button data-hstep="${k}:-1" aria-label="פחות">−</button><span class="cnt">${h[k]}</span><button data-hstep="${k}:1" aria-label="עוד">+</button></div>`;
+  sheet(`<h2>💈 התספורות של היום</h2>${step('a', '₪50', 'תספורת רגילה')}${step('b', '₪80', 'ביום שאני לא מספר בו')}
+  <div class="card mt2" style="text-align:center"><div class="lbl">${n} תספורות</div><div class="big">${ils(tot)}</div></div>
+  <label class="f">כמה מזה בביט או פייבוקס? (השאר מזומן)</label><input id="hbit" class="inp" inputmode="decimal" placeholder="₪0" value="${h.bit || ''}">
+  <button class="btn primary mt2" data-savehc>הוספה</button>`);
+}
+const readHc = () => { S.hc.bit = +$('#hbit').value.replace(/[^\d.]/g, '') || 0; };
+async function saveHc() {
+  readHc(); const h = S.hc, tot = h.a * 50 + h.b * 80;
+  if (!tot) return toast('כמה תספורות היו?');
+  if (h.bit > tot) return toast('הביט גדול מהסכום הכולל');
+  const n = h.a + h.b, note = n === 1 ? 'תספורת אחת' : `${n} תספורות`, base = { kind: 'in', category: 'haircut', note, day: today(), biz: true, owe: false };
+  const rows = []; if (tot - h.bit > 0) rows.push({ ...base, amount: tot - h.bit, pay: 'cash' }); if (h.bit > 0) rows.push({ ...base, amount: h.bit, pay: 'bit' });
+  const { error } = await sb.from('money_tx').insert(rows);
+  if (error) return toast('לא נשמר, נסה שוב');
+  closeSheet(); S.month = curMonth(); await loadMonth(); render(); toast(`נכנסו ${ils(tot)} ✓`);
+}
+/* תקרה לקטגוריה */
+function openCap(k) {
+  const c = catOf('out', k); S.capk = k;
+  sheet(`<h2>${c[1]} תקרה ל${esc(c[2])}</h2><p class="hint">כמה מקסימום בחודש? להשאיר ריק = בלי תקרה.</p>
+  <input id="capv" class="amt mt" inputmode="decimal" placeholder="₪0" value="${capOf(k) || ''}"><button class="btn primary mt2" data-savecap>שמירה</button>`);
+}
+async function saveCap() {
+  const v = +$('#capv').value.replace(/[^\d.]/g, '');
+  const { error } = v ? await sb.from('money_caps').upsert({ user_id: S.user.id, category: S.capk, amount: v }) : await sb.from('money_caps').delete().eq('category', S.capk);
+  if (error) return toast('לא נשמר, נסה שוב');
+  closeSheet(); await loadAll(); render(); toast('נשמר ✓');
+}
+/* החזר */
+function openOwe() {
+  const o = Math.max(0, S.owe);
+  sheet(`<h2>↩️ ${S.goal?.owe_to ? `להחזיר ל${esc(S.goal.owe_to)}` : 'כסף להחזיר'}</h2><div class="big mt">${ils(o)}</div>
+  <p class="hint">מסמנים "להחזיר" על הוצאה, והיא מצטברת פה.</p>
+  ${o ? `<label class="f">כמה החזרת עכשיו?</label><input id="rp" class="inp" inputmode="decimal" value="${o}"><button class="btn primary mt2" data-saverepay>החזרתי</button>` : ''}`);
+}
+async function saveRepay() {
+  const v = +$('#rp').value.replace(/[^\d.]/g, '');
+  if (!v) return toast('כמה החזרת?');
+  if (v > S.owe) return toast('זה יותר ממה שצריך להחזיר');
+  const { error } = await sb.from('money_repay').insert({ amount: v });
+  if (error) return toast('לא נשמר, נסה שוב');
+  closeSheet(); await loadOwe(); render(); toast('סומן ✓');
+}
+
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {
+  if (Date.now() - closedAt < 400) return; // לחיצה כפולה לא עוברת למסך שמאחור
   const b = e.target.closest('button, [data-goal]'); if (!b) { if (e.target.id === 'sheet') closeSheet(); return; }
   const d = b.dataset;
   if (d.tab) { S.tab = d.tab; render(); scrollTo(0, 0); return; }
   if (d.m) { S.month = shiftMonth(S.month, +d.m); await loadMonth(); render(); return; }
   if (b.id === 'fab') return openAdd();
-  if (d.kind) { readAdd(); S.add.kind = d.kind; S.add.category = ''; return drawAdd(); }
-  if (d.cat) { readAdd(); S.add.category = d.cat; return drawAdd(); }
-  if (d.save !== undefined) return saveAdd();
-  if (d.del !== undefined) { if (!confirm('למחוק את התנועה?')) return; await sb.from('money_tx').delete().eq('id', S.add.id); closeSheet(); await loadMonth(); render(); return toast('נמחק'); }
+  if (d.kind) { readAdd(); S.add.kind = d.kind; S.add.category = ''; S.add.biz = false; S.add.owe = false; return drawAdd(); }
+  if (d.cat) { readAdd(); S.add.category = d.cat; if (['tools', 'haircut', 'agency', 'yakir'].includes(d.cat)) S.add.biz = true; return drawAdd(); }
+  if (d.flag) { readAdd(); S.add[d.flag] = !S.add[d.flag]; return drawAdd(); }
+  if (d.toggle !== undefined) return b.classList.toggle('on');
+  if (d.hc !== undefined) return openHc();
+  if (d.hstep) { readHc(); const [k, n] = d.hstep.split(':'); S.hc[k] = Math.max(0, S.hc[k] + +n); return drawHc(); }
+  if (d.cap) return openCap(d.cap);
+  if (d.owe !== undefined) return openOwe();
+  // שמירות: נועלים את הכפתור כדי שלחיצה כפולה לא תרשום פעמיים
+  const saves = { savehc: saveHc, savecap: saveCap, saverepay: saveRepay, save: saveAdd, savegoal: saveGoal, savesub: saveSub };
+  const sk = Object.keys(saves).find(k => d[k] !== undefined);
+  if (sk) { if (b.disabled) return; b.disabled = true; try { await saves[sk](); } finally { b.disabled = false; } return; }
+  if (d.del !== undefined) { if (!confirm('למחוק את התנועה?')) return; await sb.from('money_tx').delete().eq('id', S.add.id); closeSheet(); await Promise.all([loadMonth(), loadOwe()]); render(); return toast('נמחק'); }
   if (d.tx) return openAdd(S.tx.find(t => t.id === d.tx));
   if (d.goal !== undefined) return openGoal();
-  if (d.savegoal !== undefined) return saveGoal();
   if (d.addsub !== undefined) return openSub();
   if (d.sub) return openSub(S.subs.find(s => s.id === d.sub));
-  if (d.savesub !== undefined) return saveSub();
   if (d.delsub !== undefined) { if (!confirm('למחוק את המנוי?')) return; await sb.from('money_subs').delete().eq('id', S.sub.id); closeSheet(); await loadAll(); render(); return toast('נמחק'); }
   if (d.logout !== undefined) { await sb.auth.signOut(); location.reload(); }
 });
+// the page behind the sheet never scrolls
+$('#sheet').addEventListener('touchmove', e => { if (e.target.id === 'sheet') e.preventDefault(); }, { passive: false });
 // swipe the sheet down to close
 let sy = null;
 $('#sheet').addEventListener('touchstart', e => { const s = e.target.closest('.sheet'); sy = s && s.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
