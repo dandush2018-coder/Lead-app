@@ -165,7 +165,20 @@ function callQueue(name) {
   const rank = l => (l.stage === 'contacted' ? (l.last_msg_at && ilDay(l.last_msg_at) === t ? 2 : 0) : l.stage === 'called' ? 1 : 3) + (l.last_call_at && ilDay(l.last_call_at) === t ? 10 : 0);
   return q.sort((a, b) => rank(a) - rank(b) || (a.attempts || 0) - (b.attempts || 0));
 }
-function msgQueue(name) { return S.leads.filter(l => l.owner === name && inMyNiche(l) && (l.stage === 'new' || l.stage === 'called') && !l.last_msg_at && !l.no_whatsapp); }
+/* שלו only: just the calls for today – up to the daily goal, less what he already called. New leads wait in the messages list, and whoever got a message today waits for tomorrow */
+function todayCalls(name) {
+  const t = today(), was = ts => ts && ilDay(ts) === t, ans = new Set(S.events.filter(e => e.kind === 'msg' && e.result === 'replied').map(e => e.lead_id));
+  const rank = l => ans.has(l.id) ? 0 : l.no_whatsapp ? 1 : l.stage === 'called' ? 3 : 2;
+  const q = callQueue(name).filter(l => !was(l.last_call_at) && (ans.has(l.id) || l.no_whatsapp || l.stage === 'called' || (l.last_msg_at && !was(l.last_msg_at)))).sort((a, b) => rank(a) - rank(b) || (a.attempts || 0) - (b.attempts || 0));
+  return q.slice(0, Math.max(0, GOALS.call + (S.moreCalls || 0) - counts(name, t).call));
+}
+function msgQueue(name) {
+  const q = S.leads.filter(l => l.owner === name && inMyNiche(l) && (l.stage === 'new' || l.stage === 'called') && !l.last_msg_at && !l.no_whatsapp);
+  // שלו only: leads with no first name go last, he fills the name in before sending
+  return myNiche() && name === S.me.name ? [...q.filter(l => !noName(l)), ...q.filter(noName)] : q;
+}
+const noName = l => isMine(l) && !(l.first_name || '').trim();
+const nameBox = l => noName(l) ? `<div class="field mt"><label for="nm-${l.id}">חסר שם. איך קוראים לו או לה?</label><input type="text" id="nm-${l.id}" data-namefor="${l.id}" placeholder="שם פרטי" value="${esc((S.names || {})[l.id] || '')}" autocomplete="off"></div>` : '';
 
 /* the name stored in the database stays 'שליו'; on screen and in messages it is 'שלו' */
 const nm = n => n === 'שליו' ? 'שלו' : n;
@@ -209,9 +222,10 @@ const sentBy = name => S.events.filter(e => e.kind === 'msg' && e.result === 'se
 function verOf(l) { const i = msgQueue(l.owner).findIndex(x => x.id === l.id); return (sentBy(l.owner) + Math.max(0, i)) % DOG_V.length; }
 /* on a computer: open the WhatsApp app itself, with no extra browser tab */
 const fastSend = l => isMine(l) && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1);
+const sendUrl = (l, ver) => { const text = encodeURIComponent(fillTpl(l, ver)); return fastSend(l) ? `whatsapp://send?phone=${intl(l.phone)}&text=${text}` : `https://wa.me/${intl(l.phone)}?text=${text}`; };
 function sendAttrs(l) {
-  const q = `${isMine(l) ? ` data-ver="${verOf(l)}"` : ''} data-sent="${l.id}"`, text = encodeURIComponent(fillTpl(l));
-  return fastSend(l) ? `href="whatsapp://send?phone=${intl(l.phone)}&text=${text}"${q}` : `href="https://wa.me/${intl(l.phone)}?text=${text}" target="_blank" rel="noopener"${q}`;
+  const q = `${isMine(l) ? ` data-ver="${verOf(l)}"` : ''} data-sent="${l.id}"`;
+  return fastSend(l) ? `href="${sendUrl(l)}"${q}` : `href="${sendUrl(l)}" target="_blank" rel="noopener"${q}`;
 }
 const verTag = l => isMine(l) ? `<div class="ls">גרסה ${verOf(l) + 1}</div>` : '';
 /* after a fast send: the lead is already marked as sent; fix it here if it was not */
@@ -241,7 +255,7 @@ function verStats() {
 }
 const replied = l => S.events.some(e => e.lead_id === l.id && e.kind === 'msg' && e.result === 'replied');
 
-function fillTpl(l) { return (isMine(l) ? DOG_V[verOf(l)] : TPL[l.niche] || TPL.org).replace('{אני}', nm(l.owner)).replace('{שם}', (l.first_name || '').trim()).replace(/היי\s*,/, 'היי,'); }
+function fillTpl(l, ver = isMine(l) ? verOf(l) : 0) { return (isMine(l) ? DOG_V[ver] : TPL[l.niche] || TPL.org).replace('{אני}', nm(l.owner)).replace('{שם}', (l.first_name || '').trim()).replace(/היי\s*,/, 'היי,'); }
 function reqBlock(owner, few) {
   if (owner !== myName()) return '';
   const open = (S.reqs || []).filter(r => r.owner === owner && (r.status === 'pending' || r.status === 'working'));
@@ -259,7 +273,7 @@ function sentToday(owner) {
 function viewMsgs() {
   const owner = viewName(), q = msgQueue(owner), c = counts(owner, today());
   const cards = q.slice(0, 30).map(l => `<div class="card lead">
-      <div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div>${l.note ? `<div class="ln">${esc(l.note)}</div>` : ''}${verTag(l)}${igLink(l)}
+      <div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div>${l.note ? `<div class="ln">${esc(l.note)}</div>` : ''}${verTag(l)}${igLink(l)}${nameBox(l)}
       <div class="row mt"><a class="btn primary lg" style="flex:1" ${sendAttrs(l)}>${ICON.wa}שלח</a><button class="btn lg" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('');
   return `${head('הודעות', c.msg, GOALS.msg, `${q.length} עסקים שעוד לא קיבלו הודעה`)}
   ${reqBlock(owner, q.length < 25)}
@@ -269,6 +283,7 @@ function viewMsgs() {
 
 function callStatus(l) {
   const bits = [];
+  if (isMine(l) && replied(l)) bits.push('💬 ענה להודעה');
   if (l.last_msg_at || l.stage === 'contacted') bits.push(`📩 קיבל הודעה${l.last_msg_at ? ' ' + ago(l.last_msg_at) : ''}`);
   else if (l.no_whatsapp) bits.push('📵 אין וואטסאפ');
   else bits.push('🆕 עוד לא פנית אליו');
@@ -285,11 +300,13 @@ function searchRows() {
   return hits.map(l => `<button class="leadrow" data-open="${l.id}"><span class="lr-main"><b>${title(l)}</b><span>${line2(l)}</span></span><span class="lr-side">${esc(STAGE_NAME[l.stage])}</span></button>`).join('') || '<p class="empty">לא נמצא</p>';
 }
 function viewCalls() {
-  const n = viewName(), c = counts(n, today()), q = callQueue(n);
-  return `${head('שיחות', c.call, GOALS.call, n === 'דניאל' ? `${q.length} עסקים שלא קיבלו הודעה. למעלה – מי שאין לו וואטסאפ` : `${q.length} עסקים להתקשר אליהם. למעלה – מי שקיבל הודעה ולא ענה`)}
+  const n = viewName(), c = counts(n, today()), own = !!myNiche() && n === S.me.name, q = own ? todayCalls(n) : callQueue(n);
+  const left = q.length === 1 ? 'נשארה לך שיחה אחת להיום' : q.length ? `נשארו לך ${q.length} שיחות להיום` : 'אין לך עוד שיחות להיום';
+  const none = own && c.call >= GOALS.call ? `<p class="empty">🎉 סיימת את השיחות להיום</p><button class="btn lg full mt" data-morecalls="1">תן לי עוד 10</button>` : '<p class="empty">אין למי להתקשר כרגע ✨</p>';
+  return `${head('שיחות', c.call, GOALS.call, own ? left : n === 'דניאל' ? `${q.length} עסקים שלא קיבלו הודעה. למעלה – מי שאין לו וואטסאפ` : `${q.length} עסקים להתקשר אליהם. למעלה – מי שקיבל הודעה ולא ענה`)}
   <input type="search" id="q" class="mt2 search" placeholder="🔎 מישהו ענה? חפש לפי שם או טלפון" value="${esc(S.q || '')}" autocomplete="off">
   <div id="res" class="list mt">${searchRows()}</div>
-  <div id="queue" class="list mt" ${S.q ? 'hidden' : ''}>${callCards(q.slice(0, 30)) || '<p class="empty">אין למי להתקשר כרגע ✨</p>'}</div>`;
+  <div id="queue" class="list mt" ${S.q ? 'hidden' : ''}>${callCards(q.slice(0, 30)) || none}</div>`;
 }
 
 function viewSum() {
@@ -315,7 +332,7 @@ function openLead(id) {
   sheet(`<div class="lt" style="font-size:26px">${title(l)}</div><div class="ls">${line2(l)}</div>
   <div class="ln">${esc(STAGE_NAME[l.stage])}${l.note ? ' · ' + esc(l.note) : ''}</div>
   <a class="btn primary lg full mt2" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר · <span dir="ltr">${esc(l.phone)}</span></a>
-  <div class="row mt">${canMsg ? `<a class="btn lg" style="flex:1" ${sendAttrs(l)}>${ICON.wa}שלח הודעה</a>` : `<a class="btn lg" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener">${ICON.wa}וואטסאפ</a>`}
+  ${canMsg ? nameBox(l) : ''}<div class="row mt">${canMsg ? `<a class="btn lg" style="flex:1" ${sendAttrs(l)}>${ICON.wa}שלח הודעה</a>` : `<a class="btn lg" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener">${ICON.wa}וואטסאפ</a>`}
     <a class="btn lg" style="flex:1" href="https://www.google.com/search?q=${encodeURIComponent(l.biz + ' ' + (l.city || ''))}" target="_blank" rel="noopener">${ICON.web}גוגל</a></div><a class="btn lg full mt" href="${igHref(l)}" target="_blank" rel="noopener">${ICON.ig}${igUrl(l.ig) ? 'אינסטגרם' : 'חפש באינסטגרם'}</a>
   <div class="sh-label">מה קרה?</div>
   <div class="stack">${isMine(l) && l.last_msg_at ? `
@@ -403,7 +420,7 @@ const RES = {
 };
 let pendingCall = null;
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-tab],[data-tab-go],[data-who],[data-dn],[data-showsent],[data-niche],[data-rqopen],[data-rqn],[data-rqa],[data-rqsend],[data-rqcancel],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add],[data-unsend],[data-replied]');
+  const t = e.target.closest('[data-tab],[data-tab-go],[data-who],[data-dn],[data-showsent],[data-niche],[data-rqopen],[data-rqn],[data-rqa],[data-rqsend],[data-rqcancel],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add],[data-unsend],[data-replied],[data-morecalls]');
   if (e.target.id === 'logout') { e.preventDefault(); await sb.auth.signOut(); location.reload(); return; }
   if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
   const d = t.dataset;
@@ -426,8 +443,15 @@ document.addEventListener('click', async e => {
   if (d.range) { S.range = d.range; render(); return; }
   if (d.open) { openLead(d.open); return; }
   if (d.call) { pendingCall = { id: d.call, at: Date.now() }; try { localStorage.setItem('pendingCall', JSON.stringify(pendingCall)); } catch (_) {} closeSheet(); return; }
+  if (d.morecalls) { S.moreCalls = Math.max(S.moreCalls || 0, counts(S.me.name, today()).call - GOALS.call) + 10; render(); return; }
   if (d.unsend) { await unsend(d.unsend, !!d.nw); return; }
   if (d.replied) { const l = byId(d.replied); closeSheet(); if (!replied(l)) await act(l, { hook: l.hook ?? null }, 'msg', 'replied', 'נרשם שענה'); return; }
+  if (d.sent && noName(byId(d.sent))) {
+    const l = byId(d.sent), box = t.closest('.card.lead,#sheet').querySelector('[data-namefor]'), v = box ? box.value.trim() : '';
+    if (!v) { e.preventDefault(); toast('קודם כותבים את השם'); if (box) box.focus(); return; }
+    box.blur(); l.first_name = v; if (S.names) delete S.names[l.id]; t.href = sendUrl(l, +d.ver);
+    updateLead(l.id, { first_name: v }).catch(err => toast('השם לא נשמר: ' + err.message));
+  }
   if (d.sent && fastSend(byId(d.sent))) {
     e.preventDefault(); const l = byId(d.sent);
     // a double click must not send to the next lead that just moved up
@@ -457,6 +481,7 @@ document.addEventListener('click', async e => {
   if (d.add) { addLeads(); return; }
 });
 document.addEventListener('input', e => {
+  if (e.target.dataset.namefor) { (S.names = S.names || {})[e.target.dataset.namefor] = e.target.value; return; }
   if (e.target.id !== 'q') return;
   S.q = e.target.value; $('#res').innerHTML = searchRows(); $('#queue').hidden = !!S.q.trim();
 });
@@ -529,7 +554,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 34;
+const VERSION = 35;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
