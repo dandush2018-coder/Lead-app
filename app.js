@@ -259,8 +259,13 @@ function fillTpl(l, ver = isMine(l) ? verOf(l) : 0) { return (isMine(l) ? DOG_V[
 function reqBlock(owner, few) {
   if (owner !== myName()) return '';
   const open = (S.reqs || []).filter(r => r.owner === owner && (r.status === 'pending' || r.status === 'working'));
-  const rows = open.filter(r => !myNiche() || !stuck(r)).map(r => `<div class="card mt2 between"><div><b>🔍 מחפש ${r.amount} לידים · ${SHORT[r.niche]}</b><div class="sub">${r.status === 'working' ? 'החיפוש רץ עכשיו' : 'יגיעו תוך שעה בערך'}</div></div>${r.status === 'pending' ? `<button class="btn" data-rqcancel="${r.id}">ביטול</button>` : ''}</div>`).join('');
-  if (rows && !myNiche()) return rows;
+  /* דניאל: הכפתור תמיד מוצג, והחיפושים שרצים מופיעים בשורה קטנה מתחתיו */
+  if (!myNiche()) {
+    const live = open.filter(r => !stuck(r));
+    const lines = live.map(r => `<div class="between mt"><span class="sub">🔍 מחפש ${r.amount} ${SHORT[r.niche]} · ${r.status === 'working' ? 'רץ עכשיו' : 'יגיעו תוך שעה בערך'}</span>${r.status === 'pending' ? `<button class="btn" data-rqcancel="${r.id}">ביטול</button>` : ''}</div>`).join('');
+    return `<button class="btn ${few ? 'primary' : ''} lg full mt2" data-rqopen="1">🔍 עוד לידים</button>${lines}`;
+  }
+  const rows = open.filter(r => !stuck(r)).map(r => `<div class="card mt2 between"><div><b>🔍 מחפש ${r.amount} לידים · ${SHORT[r.niche]}</b><div class="sub">${r.status === 'working' ? 'החיפוש רץ עכשיו' : 'יגיעו תוך שעה בערך'}</div></div>${r.status === 'pending' ? `<button class="btn" data-rqcancel="${r.id}">ביטול</button>` : ''}</div>`).join('');
   return `${rows}<button class="btn ${few ? 'primary' : ''} lg full mt2" data-rqopen="1">🔍 עוד לידים</button>`;
 }
 /* who got a message today – tap to see the list */
@@ -554,7 +559,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 36;
+const VERSION = 37;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
