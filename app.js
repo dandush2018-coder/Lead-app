@@ -15,10 +15,10 @@ const TPL = {
   org: 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם בעסקים של סידור בתים. יש לי רעיון איך להביא לך יותר פניות ולקוחות למעברי דירה, מתאים לך שנדבר בשיחה כמה דקות השבוע?',
   dog: 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם בעסקים של אילוף כלבים. יש לי רעיון איך להביא לך יותר פניות ולקוחות מבעלי גורים וכלבים עם בעיות התנהגות, מתאים לך שנדבר בשיחה כמה דקות השבוע?',
   clean: 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם בעסקים של ניקיון. יש לי רעיון איך להביא לך יותר פניות ולקוחות לניקיון אחרי שיפוץ וניקיון יסודי, מתאים לך שנדבר בשיחה כמה דקות השבוע?',
-  /* טיוטה – מחכה לאישור של דניאל */
-  ther: 'היי {שם}, מה קורהה? קוראים לי {אני}, אני מהצוות של יקיר מוכתר, אנחנו מלווים מטפלים ועצמאים בשיווק ומכירות. שאלה קצרה, רוב המטופלים שלך מגיעים מהמלצות, או שיש לך גם דרך קבועה להביא פניות חדשות?',
-  /* טיוטה – מחכה לאישור של דניאל */
-  coach: 'היי {שם}, מה קורהה? קוראים לי {אני}, אני מהצוות של יקיר מוכתר, אנחנו מלווים מאמני כושר ועצמאים בשיווק ומכירות. שאלה קצרה, רוב המתאמנים שלך מגיעים מהאינסטגרם, או יותר מפה לאוזן?'
+  /* אושר על ידי דניאל 27.12.2026 */
+  ther: 'היי {שם}, מה קורה? אני {אני}, עובד עם יקיר מוכתר.\nאנחנו עוזרים לעצמאים גם להביא יותר פניות וגם להפוך אותן ללקוחות.\nמה יותר קורה אצלך, שאין מספיק פניות, או ששואלים כמה עולה ונעלמים?',
+  /* אושר על ידי דניאל 27.12.2026 */
+  coach: 'היי {שם}, מה קורה? אני {אני}, עובד עם יקיר מוכתר.\nאנחנו עוזרים לעצמאים גם להביא יותר פניות וגם להפוך אותן ללקוחות.\nמה יותר קורה אצלך, שאין מספיק פניות, או ששואלים כמה עולה ונעלמים?'
 };
 
 /* שלו only: 3 wordings of the dog message, used in turn, to learn which one works best. The one sent is kept in leads.hook (v1/v2/v3) */
@@ -554,7 +554,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 35;
+const VERSION = 36;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
