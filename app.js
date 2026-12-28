@@ -5,7 +5,7 @@ const SUPA_KEY = 'sb_publishable_58D5ltNJwxqJXBv5_e7IyA_QvSwe6z6';
 const sb = supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
 const GOALS = { msg: 80, call: 30 };
-const NICHE = { org: 'מארגנות בתים', dog: 'מאלפי כלבים', clean: 'ניקיון אחרי שיפוץ', ther: 'מטפלים רגשיים וזוגיים', coach: 'מאמני כושר' };
+const NICHE = { org: 'מארגנות בתים', dog: 'מאלפי כלבים', clean: 'ניקיון אחרי שיפוץ', ther: 'מטפלים רגשיים וזוגיים', coach: 'מאמני כושר', diet: 'דיאטניות ותזונאיות' };
 const STAGES = [
   ['new', 'חדש'], ['contacted', 'פניתי'], ['called', 'התקשרתי'], ['talk', 'שיחה מלאה'],
   ['sales', 'שיחת מכירה'], ['won', 'סגרתי'], ['lost', 'לא רלוונטי']
@@ -18,7 +18,9 @@ const TPL = {
   /* אושר על ידי דניאל 27.12.2026 */
   ther: 'היי {שם}, מה קורה? אני {אני}.\nאני עובד עם יקיר מוכתר, הוא 7 שנים במכירות ומלווה היום עצמאים בשיווק ובמכירות.\n\nאנחנו פונים עכשיו למטפלים שכבר יש להם מטופלים ורוצים לגדול, שיגיעו יותר פניות ושיותר מהן יהפכו למטופלים.\n\nיקיר עושה שיחות אבחון בלי עלות, עוברים ביחד על איך מגיעים אליך מטופלים היום ורואים מה אפשר לשפר.\n\nאצלך רוב המטופלים מגיעים מהמלצות, או גם מהאינטרנט?',
   /* אושר על ידי דניאל 27.12.2026 */
-  coach: 'היי {שם}, מה קורה? אני {אני}.\nאני עובד עם יקיר מוכתר, הוא 7 שנים במכירות ומלווה היום עצמאים בשיווק ובמכירות.\n\nאנחנו פונים עכשיו למאמני כושר שכבר יש להם מתאמנים ורוצים לגדול, שיגיעו יותר פניות ושיותר מהן יהפכו למתאמנים.\n\nיקיר עושה שיחות אבחון בלי עלות, עוברים ביחד על איך מגיעים אליך מתאמנים היום ורואים מה אפשר לשפר.\n\nאצלך רוב המתאמנים מגיעים מהמלצות, או גם מהאינסטגרם?'
+  coach: 'היי {שם}, מה קורה? אני {אני}.\nאני עובד עם יקיר מוכתר, הוא 7 שנים במכירות ומלווה היום עצמאים בשיווק ובמכירות.\n\nאנחנו פונים עכשיו למאמני כושר שכבר יש להם מתאמנים ורוצים לגדול, שיגיעו יותר פניות ושיותר מהן יהפכו למתאמנים.\n\nיקיר עושה שיחות אבחון בלי עלות, עוברים ביחד על איך מגיעים אליך מתאמנים היום ורואים מה אפשר לשפר.\n\nאצלך רוב המתאמנים מגיעים מהמלצות, או גם מהאינסטגרם?',
+  /* 28.12.2026, לבקשת דניאל */
+  diet: 'היי {שם}, מה קורה? אני {אני}.\nאני עובד עם יקיר מוכתר, הוא 7 שנים במכירות ומלווה היום עצמאים בשיווק ובמכירות.\n\nאנחנו פונים עכשיו לדיאטניות ותזונאיות שכבר יש להן מטופלים ורוצות לגדול, שיגיעו יותר פניות מהתוכן שהן מעלות ושיותר מהן יהפכו למטופלים.\n\nיקיר עושה שיחות אבחון בלי עלות, עוברים ביחד על איך מגיעים אלייך מטופלים היום ורואים מה אפשר לשפר.\n\nאצלך רוב המטופלים מגיעים מהמלצות, או גם מהאינסטגרם?'
 };
 
 /* שלו only: 3 wordings of the dog message, used in turn, to learn which one works best. The one sent is kept in leads.hook (v1/v2/v3) */
@@ -142,12 +144,12 @@ function streak(name) {
 const ONLY_NICHE = { 'שליו': 'dog' };
 const myNiche = () => ONLY_NICHE[S.me.name];
 /* דניאל (וגם החבר ששולח בשמו): בוחר בין מסדרות למטפלים. כל הרשימות שלו מראות רק את הנישה שנבחרה */
-const DAN_NICHES = ['org', 'ther', 'coach'];
+const DAN_NICHES = ['org', 'ther', 'coach', 'diet'];
 const danView = () => myName() === 'דניאל' && viewName() === 'דניאל';
 S.dn = (() => { try { const v = localStorage.getItem('dn'); return DAN_NICHES.includes(v) ? v : 'org'; } catch (e) { return 'org'; } })();
 const inMyNiche = l => l.owner === 'דניאל' && myName() === 'דניאל' ? l.niche === S.dn : (!myNiche() || l.owner !== S.me.name || l.niche === myNiche());
-const nicheBar = () => danView() ? `<div class="seg wide mt">${DAN_NICHES.map(k => `<button class="${S.dn === k ? 'on' : ''}" data-dn="${k}">${{ org: 'מסדרות', ther: 'מטפלים', coach: 'מאמנים' }[k]}</button>`).join('')}</div>` : '';
-const isTher = l => l.niche === 'ther' || l.niche === 'coach'; /* לידים של יקיר: הזום והעמלה אצלו */
+const nicheBar = () => danView() ? `<div class="seg wide mt">${DAN_NICHES.map(k => `<button class="${S.dn === k ? 'on' : ''}" data-dn="${k}">${{ org: 'מסדרות', ther: 'מטפלים', coach: 'מאמנים', diet: 'דיאטניות' }[k]}</button>`).join('')}</div>` : '';
+const isTher = l => ['ther', 'coach', 'diet'].includes(l.niche); /* לידים של יקיר: הזום והעמלה אצלו */
 /* שלו only: keep his list full. Under 60 ready leads → ask for 40 more by itself, at most once in 3 hours; if the last search found almost nothing, wait a day */
 const age = r => Date.now() - new Date(r.created_at);
 const stuck = r => r.status === 'working' && age(r) > 3 * 36e5;
@@ -162,7 +164,7 @@ async function autoRefill() {
 }
 function callQueue(name) {
   const t = today();
-  const q = S.leads.filter(l => l.owner === name && inMyNiche(l) && ['new', 'contacted', 'called'].includes(l.stage));
+  const q = S.leads.filter(l => l.owner === name && inMyNiche(l) && !igOnly(l) && ['new', 'contacted', 'called'].includes(l.stage));
   /* דניאל: בשיחות רק מי שלא קיבל הודעה. קודם בלי וואטסאפ, אחר כך מי שלא ענה לשיחה, ואז חדשים */
   if (name === 'דניאל') {
     const r = l => (l.no_whatsapp ? 0 : l.stage === 'called' ? 1 : 2) + (l.last_call_at && ilDay(l.last_call_at) === t ? 10 : 0);
@@ -182,14 +184,18 @@ function todayCalls(name) {
 function msgQueue(name) {
   const q = S.leads.filter(l => l.owner === name && inMyNiche(l) && (l.stage === 'new' || l.stage === 'called') && !l.last_msg_at && !l.no_whatsapp);
   // שלו only: leads with no first name go last, he fills the name in before sending
-  return myNiche() && name === S.me.name ? [...q.filter(l => !noName(l)), ...q.filter(noName)] : q;
+  if (myNiche() && name === S.me.name) return [...q.filter(l => !noName(l)), ...q.filter(noName)];
+  return [...q.filter(l => !igOnly(l)), ...q.filter(igOnly)];
 }
+/* ליד בלי טלפון, רק אינסטגרם: ההודעה מועתקת, הפרופיל נפתח, ומדביקים שם */
+const igOnly = l => !digits(l.phone) && !!igUrl(l.ig);
+const igSend = l => `<a class="btn primary lg" style="flex:1" href="${igUrl(l.ig)}" target="_blank" rel="noopener" data-sent="${l.id}" data-igcopy="1">${ICON.ig}העתק ופתח</a>`;
 const noName = l => isMine(l) && !(l.first_name || '').trim();
 const nameBox = l => noName(l) ? `<div class="field mt"><label for="nm-${l.id}">חסר שם. איך קוראים לו או לה?</label><input type="text" id="nm-${l.id}" data-namefor="${l.id}" placeholder="שם פרטי" value="${esc((S.names || {})[l.id] || '')}" autocomplete="off"></div>` : '';
 
 /* the name stored in the database stays 'שליו'; on screen and in messages it is 'שלו' */
 const nm = n => n === 'שליו' ? 'שלו' : n;
-const SHORT = { org: 'מארגנות', dog: 'כלבים', clean: 'ניקיון', ther: 'מטפלים', coach: 'מאמנים' };
+const SHORT = { org: 'מארגנות', dog: 'כלבים', clean: 'ניקיון', ther: 'מטפלים', coach: 'מאמנים', diet: 'דיאטניות' };
 function openRequest() {
   const mine = S.leads.filter(l => l.owner === myName()), most = Object.keys(NICHE).sort((x, y) => mine.filter(l => l.niche === y).length - mine.filter(l => l.niche === x).length)[0];
   S.rq = S.rq || { niche: myNiche() || (myName() === 'דניאל' ? S.dn : most) || 'org', amount: 40 };
@@ -286,7 +292,7 @@ function viewMsgs() {
   const owner = viewName(), q = msgQueue(owner), c = counts(owner, today());
   const cards = q.slice(0, 30).map(l => `<div class="card lead">
       <div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div>${l.note ? `<div class="ln">${esc(l.note)}</div>` : ''}${verTag(l)}${igLink(l)}${nameBox(l)}
-      <div class="row mt"><a class="btn primary lg" style="flex:1" ${sendAttrs(l)}>${ICON.wa}שלח</a><button class="btn lg" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`).join('');
+      ${igOnly(l) ? `<div class="ln">אין טלפון. ההודעה מועתקת, ומדביקים בוואטסאפ שבפרופיל או בהודעה באינסטגרם</div><div class="row mt">${igSend(l)}<button class="btn lg" data-setstage="lost" data-id="${l.id}">לא מתאים</button></div></div>` : `<div class="row mt"><a class="btn primary lg" style="flex:1" ${sendAttrs(l)}>${ICON.wa}שלח</a><button class="btn lg" data-nowa="${l.id}">אין וואטסאפ</button></div></div>`}`).join('');
   return `${head('הודעות', c.msg, GOALS.msg, `${q.length} עסקים שעוד לא קיבלו הודעה`)}
   ${reqBlock(owner, q.length < 25)}
   ${sentToday(owner)}${lastBar(owner)}
@@ -343,8 +349,8 @@ function openLead(id) {
   const canMsg = ['new', 'called'].includes(l.stage) && !l.last_msg_at && !l.no_whatsapp;
   sheet(`<div class="lt" style="font-size:26px">${title(l)}</div><div class="ls">${line2(l)}</div>
   <div class="ln">${esc(STAGE_NAME[l.stage])}${l.note ? ' · ' + esc(l.note) : ''}</div>
-  <a class="btn primary lg full mt2" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר · <span dir="ltr">${esc(l.phone)}</span></a>
-  ${canMsg ? nameBox(l) : ''}<div class="row mt">${canMsg ? `<a class="btn lg" style="flex:1" ${sendAttrs(l)}>${ICON.wa}שלח הודעה</a>` : `<a class="btn lg" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener">${ICON.wa}וואטסאפ</a>`}
+  ${igOnly(l) ? '' : `<a class="btn primary lg full mt2" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר · <span dir="ltr">${esc(l.phone)}</span></a>`}
+  ${canMsg ? nameBox(l) : ''}<div class="row mt">${igOnly(l) ? (canMsg ? igSend(l) : '') : canMsg ? `<a class="btn lg" style="flex:1" ${sendAttrs(l)}>${ICON.wa}שלח הודעה</a>` : `<a class="btn lg" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener">${ICON.wa}וואטסאפ</a>`}
     <a class="btn lg" style="flex:1" href="https://www.google.com/search?q=${encodeURIComponent(l.biz + ' ' + (l.city || ''))}" target="_blank" rel="noopener">${ICON.web}גוגל</a></div><a class="btn lg full mt" href="${igHref(l)}" target="_blank" rel="noopener">${ICON.ig}${igUrl(l.ig) ? 'אינסטגרם' : 'חפש באינסטגרם'}</a>
   <div class="sh-label">מה קרה?</div>
   <div class="stack">${isMine(l) && l.last_msg_at ? `
@@ -458,6 +464,7 @@ document.addEventListener('click', async e => {
   if (d.morecalls) { S.moreCalls = Math.max(S.moreCalls || 0, counts(S.me.name, today()).call - GOALS.call) + 10; render(); return; }
   if (d.unsend) { await unsend(d.unsend, !!d.nw); return; }
   if (d.replied) { const l = byId(d.replied); closeSheet(); if (!replied(l)) await act(l, { hook: l.hook ?? null }, 'msg', 'replied', 'נרשם שענה'); return; }
+  if (d.igcopy) { try { navigator.clipboard.writeText(fillTpl(byId(d.sent))).then(() => toast('✓ ההודעה הועתקה'), () => toast('לא הועתק')); } catch (_) { toast('לא הועתק'); } }
   if (d.sent && noName(byId(d.sent))) {
     const l = byId(d.sent), box = t.closest('.card.lead,#sheet').querySelector('[data-namefor]'), v = box ? box.value.trim() : '';
     if (!v) { e.preventDefault(); toast('קודם כותבים את השם'); if (box) box.focus(); return; }
@@ -515,11 +522,12 @@ let pendingMsg = null;
 function askSent(id, ver) {
   const l = byId(id); if (!l || !['new', 'called'].includes(l.stage) || l.last_msg_at) return;
   const t = $('#toast'); clearTimeout(toastT);
-  t.innerHTML = `<span>נשלח ל${esc(l.first_name || l.biz)}?</span><div class="row" style="gap:6px"><button data-q="no">לא</button><button data-q="nowa">אין וואטסאפ</button><button data-q="yes" class="acc">נשלח ✓</button></div>`;
+  t.innerHTML = `<span>נשלח ל${esc(l.first_name || l.biz)}?</span><div class="row" style="gap:6px"><button data-q="no">לא</button>${igOnly(l) ? '<button data-q="bad">לא מתאים</button>' : '<button data-q="nowa">אין וואטסאפ</button>'}<button data-q="yes" class="acc">נשלח ✓</button></div>`;
   t.classList.add('ask'); t.hidden = false;
   t.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
     t.hidden = true; t.classList.remove('ask'); const q = b.dataset.q;
     if (q === 'yes' && !byId(l.id).last_msg_at) act(l, { stage: l.stage === 'new' ? 'contacted' : l.stage, last_msg_at: new Date().toISOString(), ...(ver ? { hook: 'v' + (+ver + 1) } : {}) }, 'msg', 'sent', 'נספרה פנייה');
+    if (q === 'bad') act(l, { stage: 'lost' }, 'stage', 'lost', 'סומן לא רלוונטי');
     if (q === 'nowa') act(l, { no_whatsapp: true }, null, null, 'סומן: אין וואטסאפ');
   });
 }
@@ -566,7 +574,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 40;
+const VERSION = 41;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
