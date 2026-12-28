@@ -27,6 +27,13 @@ const DOG_V = [
   'היי {שם}, מה נשמע? אני {אני}, עוזר לעסקים בפרסום, ועכשיו גם למאלפי כלבים. חשבתי על דרך להביא לך יותר פניות מבעלי גורים ומבעלי כלבים עם בעיות התנהגות. בא לך שנדבר כמה דקות השבוע ואסביר?',
   'היי {שם}, קוראים לי {אני} ואני מתעסק בפרסום לעסקים של אילוף כלבים. יש לי רעיון איך יותר בעלי כלבים באזור שלך יגיעו אליך. אפשר להתקשר אליך השבוע לכמה דקות?'
 ];
+/* שלו only: dog boarding and dog groomers. Saved as niche 'dog' with a note that starts with 'תחום: פנסיון' / 'תחום: מספרה'. Each has its own message (kept in leads.hook as v4 / v5) */
+const PET_V = [
+  ['פנסיון', 'פנסיונים', 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם בפנסיונים לכלבים. יש לי רעיון איך להביא לך יותר הזמנות מבעלי כלבים שנוסעים לחופשה, גם בתקופות השקטות, מתאים לך שנדבר בשיחה כמה דקות השבוע?'],
+  ['מספרה', 'מספרות', 'היי {שם}, מה קורהה? קוראים לי {אני}, ואני עוזר לעסקים בפרסום ומתעסק עכשיו גם במספרות כלבים. יש לי רעיון איך להביא לך יותר לקוחות קבועים מהאזור שלך, שחוזרים לתספורת כל כמה שבועות, מתאים לך שנדבר בשיחה כמה דקות השבוע?']
+];
+const petOf = l => PET_V.findIndex(p => (l.note || '').startsWith('תחום: ' + p[0]));
+const MY_V = [...DOG_V, ...PET_V.map(p => p[2])];
 
 const S = { me: null, leads: [], events: [], tab: 'msgs', stage: 'new', mineOnly: true, range: 'week', loaded: false, niche: 'all', reqs: [] };
 const $ = s => document.querySelector(s);
@@ -219,7 +226,7 @@ const head = (name, done, goal, sub) => `<div class="head"><h1>${name}</h1><div 
 const isMine = l => !!myNiche() && l.owner === S.me.name && l.niche === myNiche();
 const sentBy = name => S.events.filter(e => e.kind === 'msg' && e.result === 'sent' && e.for_owner === name).length;
 /* which wording this lead gets: stays the same while the ones above it are being sent */
-function verOf(l) { const i = msgQueue(l.owner).findIndex(x => x.id === l.id); return (sentBy(l.owner) + Math.max(0, i)) % DOG_V.length; }
+function verOf(l) { const pet = petOf(l); if (pet >= 0) return DOG_V.length + pet; const i = msgQueue(l.owner).findIndex(x => x.id === l.id); return (sentBy(l.owner) + Math.max(0, i)) % DOG_V.length; }
 /* on a computer: open the WhatsApp app itself, with no extra browser tab */
 const fastSend = l => isMine(l) && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1);
 const sendUrl = (l, ver) => { const text = encodeURIComponent(fillTpl(l, ver)); return fastSend(l) ? `whatsapp://send?phone=${intl(l.phone)}&text=${text}` : `https://wa.me/${intl(l.phone)}?text=${text}`; };
@@ -227,7 +234,7 @@ function sendAttrs(l) {
   const q = `${isMine(l) ? ` data-ver="${verOf(l)}"` : ''} data-sent="${l.id}"`;
   return fastSend(l) ? `href="${sendUrl(l)}"${q}` : `href="${sendUrl(l)}" target="_blank" rel="noopener"${q}`;
 }
-const verTag = l => isMine(l) ? `<div class="ls">גרסה ${verOf(l) + 1}</div>` : '';
+const verTag = l => isMine(l) ? `<div class="ls">${petOf(l) >= 0 ? 'הודעה ל' + PET_V[petOf(l)][1] : 'גרסה ' + (verOf(l) + 1)}</div>` : '';
 /* after a fast send: the lead is already marked as sent; fix it here if it was not */
 function lastBar(owner) {
   const l = S.lastSent && byId(S.lastSent.id); if (!l || !isMine(l) || l.owner !== owner || !l.last_msg_at) return '';
@@ -246,16 +253,16 @@ async function unsend(id, nowa) {
 /* summary of שלו: how each wording is doing */
 function verStats() {
   if (!myNiche()) return '';
-  const rows = DOG_V.map((_, i) => {
+  const rows = MY_V.map((_, i) => {
     const ls = S.leads.filter(l => isMine(l) && l.hook === 'v' + (i + 1)), ids = new Set(ls.map(l => l.id));
     const rep = new Set(S.events.filter(e => ids.has(e.lead_id) && ((e.kind === 'msg' && e.result === 'replied') || e.result === 'booked' || e.result === 'sales' || e.result === 'won')).map(e => e.lead_id)).size;
-    return `<div class="kv"><span>גרסה ${i + 1} · נשלחו ${ls.length}</span><b>${rep} הגיבו או קבעו${ls.length ? ` · ${Math.round(rep / ls.length * 100)}%` : ''}</b></div>`;
+    return `<div class="kv"><span>${i < DOG_V.length ? 'גרסה ' + (i + 1) : PET_V[i - DOG_V.length][1]} · נשלחו ${ls.length}</span><b>${rep} הגיבו או קבעו${ls.length ? ` · ${Math.round(rep / ls.length * 100)}%` : ''}</b></div>`;
   }).join('');
   return `<h2 class="mt2">איזו הודעה עובדת</h2><div class="card mt">${rows}</div>`;
 }
 const replied = l => S.events.some(e => e.lead_id === l.id && e.kind === 'msg' && e.result === 'replied');
 
-function fillTpl(l, ver = isMine(l) ? verOf(l) : 0) { return (isMine(l) ? DOG_V[ver] : TPL[l.niche] || TPL.org).replace('{אני}', nm(l.owner)).replace('{שם}', (l.first_name || '').trim()).replace(/היי\s*,/, 'היי,'); }
+function fillTpl(l, ver = isMine(l) ? verOf(l) : 0) { return (isMine(l) ? MY_V[ver] : TPL[l.niche] || TPL.org).replace('{אני}', nm(l.owner)).replace('{שם}', (l.first_name || '').trim()).replace(/היי\s*,/, 'היי,'); }
 function reqBlock(owner, few) {
   if (owner !== myName()) return '';
   const open = (S.reqs || []).filter(r => r.owner === owner && (r.status === 'pending' || r.status === 'working'));
@@ -559,7 +566,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 39;
+const VERSION = 40;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
