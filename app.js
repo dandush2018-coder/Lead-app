@@ -211,7 +211,8 @@ function render() {
   if (!S.me) return;
   const vw = $('#view'); vw.classList.remove('swap'); void vw.offsetWidth; if (S.lastTab !== S.tab) { vw.classList.add('swap'); S.lastTab = S.tab; }
   const tabs = $('#tabs'), sender = S.me.role === 'sender';
-  const allowed = sender ? ['msgs'] : ['msgs', 'calls', 'sum'];
+  const allowed = sender ? ['msgs'] : isDan() ? ['msgs', 'calls', 'mine', 'sum'] : ['msgs', 'calls', 'sum'];
+  const mt = tabs.querySelector('[data-tab=mine]'); mt.hidden = !isDan(); if (isDan() && S.loaded) { const n = toUpdate().length; mt.querySelector('i').textContent = n || ''; mt.querySelector('i').hidden = !n; }
   if (!allowed.includes(S.tab)) S.tab = allowed[0];
   tabs.hidden = sender; document.body.classList.toggle('notabs', sender);
   tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
@@ -219,7 +220,7 @@ function render() {
   const a = document.activeElement;
   if (a && vw.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { S.dirty = true; return; }
   S.dirty = false;
-  vw.innerHTML = { msgs: viewMsgs, calls: viewCalls, sum: viewSum }[S.tab]();
+  vw.innerHTML = { msgs: viewMsgs, calls: viewCalls, mine: viewMine, sum: viewSum }[S.tab]();
 }
 function igUrl(v) { v = String(v || '').trim(); const h = v.replace(/^@/, '').replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, '').split(/[/?\s]/)[0]; return /^[\w.]{1,30}$/.test(h) ? 'https://www.instagram.com/' + h + '/' : ''; }
 const title = l => esc(l.first_name || l.biz);
@@ -343,14 +344,91 @@ function viewSum() {
   ${verStats()}<p class="empty" style="margin-top:28px;font-size:13px">מחובר כ${esc(nm(S.me.name))} · גרסה ${VERSION} · <a href="#" id="logout">יציאה</a></p>`;
 }
 
+/* ---------- דניאל בלבד: מי שכבר פנית אליו ---------- */
+const isDan = () => S.me && S.me.role !== 'sender' && S.me.name === 'דניאל';
+const danLeads = () => S.leads.filter(l => l.owner === 'דניאל');
+const toUpdate = () => danLeads().filter(l => l.stage === 'sales' && (!l.meet_at || new Date(l.meet_at) < Date.now())).sort((a, b) => new Date(b.meet_at || 0) - new Date(a.meet_at || 0));
+const lastTouch = l => Math.max(...[l.last_msg_at, l.last_call_at].map(x => x ? +new Date(x) : 0));
+const meetTxt = ts => { const d = new Date(ts), day = ilDay(ts), n = day === today() ? 'היום' : day === daysAgo(-1) ? 'מחר' : day === daysAgo(1) ? 'אתמול' : d.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'Asia/Jerusalem' }); return `${n} ב-${d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })}`; };
+function reach(l) {
+  if (igOnly(l)) return `<a class="btn primary" style="flex:1" href="${igUrl(l.ig)}" target="_blank" rel="noopener" data-touch="${l.id}">${ICON.ig}אינסטגרם</a>`;
+  return `<a class="btn primary" style="flex:1" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר</a><a class="btn" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener" data-touch="${l.id}">${ICON.wa}וואטסאפ</a>`;
+}
+function mineCard(l) {
+  const st = l.stage === 'sales' && l.meet_at ? '📅 ' + meetTxt(l.meet_at) : l.stage === 'talk' ? '☎️ דיברתם' + (l.last_call_at ? ' ' + ago(l.last_call_at) : '') : replied(l) ? '💬 ענה' : l.stage === 'called' ? '☎️ לא ענה' : '📩 ' + (l.last_msg_at ? 'קיבל הודעה ' + ago(l.last_msg_at) : 'קיבל הודעה');
+  return `<div class="card lead"><button class="lead-open" data-open="${l.id}"><div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div><div class="status">${esc(st)}</div></button>
+    <div class="row mt">${reach(l)}</div><button class="btn full mt" data-what="${l.id}">מה קרה איתו?</button></div>`;
+}
+const updCard = l => `<div class="card lead" style="border-color:var(--acc)"><button class="lead-open" data-open="${l.id}"><div class="lt">${title(l)}</div><div class="ls">${line2(l)}</div><div class="status">${l.meet_at ? '📅 היה ' + esc(meetTxt(l.meet_at)) : '📅 נקבעה שיחה, בלי שעה'}</div></button>
+  <div class="grid2 mt"><button class="btn" data-setstage="won" data-id="${l.id}">🎉 סגר</button><button class="btn" data-think="${l.id}">עוד מתלבט</button><button class="btn" data-meet="${l.id}">${l.meet_at ? 'נדחה, מועד חדש' : 'לקבוע שעה'}</button><button class="btn danger" data-setstage="lost" data-id="${l.id}">לא מתאים</button></div></div>`;
+function mineRows() {
+  const t = (S.mq || '').trim().toLowerCase(), d = digits(t);
+  if (t) {
+    const hits = danLeads().filter(l => [l.biz, l.first_name, l.city, l.ig].some(x => (x || '').toLowerCase().includes(t.replace(/^@/, ''))) || (d.length >= 3 && digits(l.phone).includes(d))).sort((a, b) => lastTouch(b) - lastTouch(a)).slice(0, 20);
+    return (hits.map(l => l.stage === 'new' && !l.last_msg_at || ['won', 'lost'].includes(l.stage) ? `<button class="leadrow" data-open="${l.id}"><span class="lr-main"><b>${title(l)}</b><span>${line2(l)}</span></span><span class="lr-side">${esc(STAGE_NAME[l.stage])}</span></button>` : mineCard(l)).join('') || '<p class="empty">לא נמצא ברשימות שלך</p>') + `<button class="btn full mt" data-newlead="1">+ להוסיף ליד חדש</button>`;
+  }
+  const upd = toUpdate(), act = danLeads().filter(l => !upd.includes(l) && (['contacted', 'talk', 'sales'].includes(l.stage) || (l.stage === 'called' && lastTouch(l))));
+  const next = act.filter(l => l.stage === 'sales').sort((a, b) => new Date(a.meet_at) - new Date(b.meet_at));
+  const warm = act.filter(l => l.stage !== 'sales' && (l.stage === 'talk' || replied(l))).sort((a, b) => lastTouch(b) - lastTouch(a));
+  const rest = act.filter(l => !next.includes(l) && !warm.includes(l)).sort((a, b) => lastTouch(b) - lastTouch(a)), lim = S.mineLim || 20;
+  const sec = (h, list, f = mineCard) => list.length ? `<h2 class="mt2">${h} · ${list.length}</h2><div class="list mt">${list.map(f).join('')}</div>` : '';
+  return sec('⏰ איך היה?', upd, updCard) + sec('📅 שיחות שנקבעו', next) + sec('💬 ענו או דיברתם', warm)
+    + (rest.length ? `<h2 class="mt2">📩 קיבלו הודעה · ${rest.length}</h2><div class="list mt">${rest.slice(0, lim).map(mineCard).join('')}</div>${rest.length > lim ? '<button class="btn full mt" data-minemore="1">להציג עוד</button>' : ''}` : '')
+    || '<p class="empty">עוד אין פה אף אחד</p>';
+}
+const viewMine = () => `<h1>בטיפול</h1><p class="hint">כל מי שכבר פנית אליו. חוזרים מהשיחה, ולוחצים מה קרה.</p>
+  <input type="search" id="mq" class="mt search" placeholder="🔎 שם, טלפון או אינסטגרם" value="${esc(S.mq || '')}" autocomplete="off"><div id="mres" class="list mt">${mineRows()}</div>`;
+/* אחרי וואטסאפ או אינסטגרם, או בלחיצה על "מה קרה איתו?" */
+function askWhat(id) {
+  const l = byId(id); if (!l) return;
+  sheet(`<h2 class="sh-title">מה קרה עם ${title(l)}?</h2><div class="stack mt2">
+    <button class="btn primary lg" data-meet="${id}">📅 ${isTher(l) ? 'קבענו זום עם יקיר' : 'קבענו שיחת מכירה'}</button>
+    ${replied(l) ? '' : `<button class="btn lg" data-replied="${id}">💬 ענה להודעה</button>`}
+    <button class="btn lg" data-res="talk" data-id="${id}">☎️ דיברנו, עוד לא נקבע</button>
+    <button class="btn lg" data-res="noans" data-id="${id}">התקשרתי ולא ענה</button>
+    <button class="btn lg danger" data-setstage="lost" data-id="${id}">לא מתאים</button>
+    <button class="btn" style="border:0;color:var(--mute)" data-close="1">אין חדש</button></div>`);
+}
+const localIso = d => new Date(d - new Date(d).getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+function openMeet(id) {
+  const l = byId(id); if (!l) return; const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(17, 0, 0, 0);
+  const cur = l.meet_at && new Date(l.meet_at) > Date.now() ? +new Date(l.meet_at) : +t;
+  sheet(`<h2 class="sh-title">מתי קבעתם עם ${title(l)}?</h2>
+  <div class="row mt2">${[['היום', 0], ['מחר', 1], ['מחרתיים', 2]].map(([n, k]) => `<button class="btn" style="flex:1" data-mday="${k}">${n}</button>`).join('')}</div>
+  <div class="field mt"><label for="mt">יום ושעה</label><input type="datetime-local" id="mt" value="${localIso(cur)}"></div>
+  <button class="btn primary lg full mt2" data-savemeet="${id}">שמירה</button><button class="btn full mt" style="border:0;color:var(--mute)" data-savemeet="${id}" data-notime="1">עוד לא יודעים שעה</button>`);
+}
+async function saveMeet(id, noTime) {
+  const l = byId(id), v = $('#mt').value; if (!noTime && !v) return toast('איזה יום ושעה?');
+  const was = l.stage === 'sales', meet_at = noTime ? null : new Date(v).toISOString(); closeSheet();
+  await act(l, { stage: 'sales', meet_at }, was ? null : 'stage', was ? null : 'sales', was ? 'המועד נשמר' : 'נקבעה שיחה'); if (!was) celebrate();
+}
+function openNewLead() {
+  $('#toast').hidden = true;
+  const t = (S.mq || '').trim(), d = digits(t), isPh = d.length >= 7, isIg = t.startsWith('@'); S.nl = S.nl || S.dn;
+  sheet(`<h2 class="sh-title">ליד חדש</h2><p class="hint">למי שכבר דיברת איתו ולא נמצא ברשימה.</p>
+  <div class="field mt"><label for="nlN">שם</label><input type="text" id="nlN" value="${isPh || isIg ? '' : esc(t)}" autocomplete="off"></div>
+  <div class="field mt"><label for="nlP">טלפון</label><input type="tel" id="nlP" dir="ltr" value="${isPh ? esc(t) : ''}" autocomplete="off"></div>
+  <div class="field mt"><label for="nlI">אינסטגרם (אפשר במקום טלפון)</label><input type="text" id="nlI" dir="ltr" autocapitalize="none" placeholder="@" value="${isIg ? esc(t) : ''}" autocomplete="off"></div>
+  <div class="seg wide mt">${DAN_NICHES.map(k => `<button class="${S.nl === k ? 'on' : ''}" data-nln="${k}">${SHORT[k]}</button>`).join('')}</div>
+  <button class="btn primary lg full mt2" data-savelead="1">הוספה</button>`);
+}
+async function saveLead() {
+  const name = $('#nlN').value.trim(), ig = igUrl($('#nlI').value) ? '@' + igUrl($('#nlI').value).split('/')[3] : null; let p = digits($('#nlP').value); if (p.startsWith('972')) p = '0' + p.slice(3);
+  if (!name) return toast('חסר שם'); if (p && !/^05\d{8}$/.test(p)) return toast('הטלפון לא תקין'); if (!p && !ig) return toast('צריך טלפון או אינסטגרם');
+  const { data, error } = await sb.from('leads').insert({ biz: name, first_name: name.split(' ')[0], phone: p ? p.slice(0, 3) + '-' + p.slice(3) : null, ig, niche: S.nl, owner: 'דניאל', stage: 'contacted', last_msg_at: new Date().toISOString() }).select();
+  if (error) return toast('לא נשמר: ' + error.message); if (!data || !data.length) return toast('הליד הזה כבר קיים. חפש לפי הטלפון או האינסטגרם');
+  if (!byId(data[0].id)) S.leads.push(data[0]); S.mq = ''; closeSheet(); render(); toast('✓ נוסף'); setTimeout(() => askWhat(data[0].id), 500);
+}
+
 /* ---------- lead sheet ---------- */
 function openLead(id) {
   const l = byId(id); if (!l) return;
   const canMsg = ['new', 'called'].includes(l.stage) && !l.last_msg_at && !l.no_whatsapp;
   sheet(`<div class="lt" style="font-size:26px">${title(l)}</div><div class="ls">${line2(l)}</div>
-  <div class="ln">${esc(STAGE_NAME[l.stage])}${l.note ? ' · ' + esc(l.note) : ''}</div>
+  <div class="ln">${esc(STAGE_NAME[l.stage])}${l.stage === 'sales' && l.meet_at ? ' · ' + esc(meetTxt(l.meet_at)) : ''}${l.note ? ' · ' + esc(l.note) : ''}</div>
   ${igOnly(l) ? '' : `<a class="btn primary lg full mt2" href="tel:${digits(l.phone)}" data-call="${l.id}">${ICON.phone}התקשר · <span dir="ltr">${esc(l.phone)}</span></a>`}
-  ${canMsg ? nameBox(l) : ''}<div class="row mt">${igOnly(l) ? (canMsg ? igSend(l) : '') : canMsg ? `<a class="btn lg" style="flex:1" ${sendAttrs(l)}>${ICON.wa}שלח הודעה</a>` : `<a class="btn lg" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener">${ICON.wa}וואטסאפ</a>`}
+  ${canMsg ? nameBox(l) : ''}<div class="row mt">${igOnly(l) ? (canMsg ? igSend(l) : '') : canMsg ? `<a class="btn lg" style="flex:1" ${sendAttrs(l)}>${ICON.wa}שלח הודעה</a>` : `<a class="btn lg" style="flex:1" href="https://wa.me/${intl(l.phone)}" target="_blank" rel="noopener"${isDan() ? ` data-touch="${l.id}"` : ''}>${ICON.wa}וואטסאפ</a>`}
     <a class="btn lg" style="flex:1" href="https://www.google.com/search?q=${encodeURIComponent(l.biz + ' ' + (l.city || ''))}" target="_blank" rel="noopener">${ICON.web}גוגל</a></div><a class="btn lg full mt" href="${igHref(l)}" target="_blank" rel="noopener">${ICON.ig}${igUrl(l.ig) ? 'אינסטגרם' : 'חפש באינסטגרם'}</a>
   <div class="sh-label">מה קרה?</div>
   <div class="stack">${isMine(l) && l.last_msg_at ? `
@@ -438,7 +516,7 @@ const RES = {
 };
 let pendingCall = null;
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-tab],[data-tab-go],[data-who],[data-dn],[data-showsent],[data-niche],[data-rqopen],[data-rqn],[data-rqa],[data-rqsend],[data-rqcancel],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add],[data-unsend],[data-replied],[data-morecalls]');
+  const t = e.target.closest('[data-tab],[data-tab-go],[data-who],[data-dn],[data-showsent],[data-niche],[data-rqopen],[data-rqn],[data-rqa],[data-rqsend],[data-rqcancel],[data-stage],[data-mine],[data-range],[data-open],[data-call],[data-sent],[data-nowa],[data-res],[data-close],[data-setstage],[data-booked],[data-fname],[data-add],[data-unsend],[data-replied],[data-morecalls],[data-touch],[data-what],[data-meet],[data-mday],[data-savemeet],[data-think],[data-minemore],[data-newlead],[data-nln],[data-savelead]');
   if (e.target.id === 'logout') { e.preventDefault(); await sb.auth.signOut(); location.reload(); return; }
   if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
   const d = t.dataset;
@@ -459,6 +537,16 @@ document.addEventListener('click', async e => {
   if (d.stage) { S.stage = d.stage; render(); return; }
   if (d.mine) { S.mineOnly = d.mine === '1'; render(); return; }
   if (d.range) { S.range = d.range; render(); return; }
+  if (d.touch) { pendingTouch = { id: d.touch, at: Date.now() }; try { localStorage.setItem('pendingTouch', JSON.stringify(pendingTouch)); } catch (_) {} return; }
+  if (d.what) { askWhat(d.what); return; }
+  if (d.meet) { openMeet(d.meet); return; }
+  if (d.mday) { const x = new Date(); x.setDate(x.getDate() + +d.mday); $('#mt').value = localIso(+x).slice(0, 10) + 'T' + ($('#mt').value.slice(11) || '17:00'); return; }
+  if (d.savemeet) { await saveMeet(d.savemeet, !!d.notime); return; }
+  if (d.think) { await act(byId(d.think), { stage: 'talk', meet_at: null }, null, null, 'עבר ל"ענו או דיברתם"'); return; }
+  if (d.minemore) { S.mineLim = (S.mineLim || 20) + 30; render(); return; }
+  if (d.newlead) { openNewLead(); return; }
+  if (d.nln) { S.nl = d.nln; t.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === t)); return; }
+  if (d.savelead) { if (t.disabled) return; t.disabled = true; try { await saveLead(); } finally { t.disabled = false; } return; }
   if (d.open) { openLead(d.open); return; }
   if (d.call) { pendingCall = { id: d.call, at: Date.now() }; try { localStorage.setItem('pendingCall', JSON.stringify(pendingCall)); } catch (_) {} closeSheet(); return; }
   if (d.morecalls) { S.moreCalls = Math.max(S.moreCalls || 0, counts(S.me.name, today()).call - GOALS.call) + 10; render(); return; }
@@ -484,12 +572,12 @@ document.addEventListener('click', async e => {
   if (d.res) {
     const l = byId(d.id), r = RES[d.res]; closeSheet();
     await act(l, { stage: r.stage, attempts: (l.attempts || 0) + 1, last_call_at: new Date().toISOString() }, 'call', r.ev || d.res, r.label);
-    if (d.res === 'sales') { try { const id = await logEvent(l, 'stage', 'sales'); S.events.push({ id, lead_id: l.id, kind: 'stage', result: 'sales', by_user: S.me.name, for_owner: l.owner, day: today(), at: new Date().toISOString() }); render(); } catch (_) {} celebrate(); }
+    if (d.res === 'sales') { if (isDan()) setTimeout(() => openMeet(l.id), 900); try { const id = await logEvent(l, 'stage', 'sales'); S.events.push({ id, lead_id: l.id, kind: 'stage', result: 'sales', by_user: S.me.name, for_owner: l.owner, day: today(), at: new Date().toISOString() }); render(); } catch (_) {} celebrate(); }
     return;
   }
   if (d.booked) { const l = byId(d.booked); closeSheet(); await act(l, { stage: 'sales' }, 'msg', 'booked', 'נקבעה שיחת מכירה'); celebrate(); return; }
   if (d.setstage) {
-    const l = byId(d.id), s = d.setstage; if (l.stage === s) return;
+    const l = byId(d.id), s = d.setstage; if (s === 'sales' && isDan()) { openMeet(l.id); return; } if (l.stage === s) return;
     if (s === 'new') { const gone = S.events.filter(e => e.lead_id === l.id && e.kind === 'msg' && e.result === 'sent'); S.events = S.events.filter(e => !gone.includes(e)); await sb.from('events').delete().eq('lead_id', l.id).eq('kind', 'msg').eq('result', 'sent'); }
     const res = s === 'won' ? 'won' : s === 'sales' ? 'sales' : s === 'lost' ? 'lost' : null;
     await act(l, { stage: s, ...(s === 'won' && isTher(l) && l.deal_amount == null ? { deal_amount: 1500 } : {}) }, res ? 'stage' : null, res, { sales: 'נקבעה שיחת מכירה', won: 'סגרתם! 🎉', lost: 'סומן לא רלוונטי' }[s] || 'עודכן');
@@ -501,6 +589,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('input', e => {
   if (e.target.dataset.namefor) { (S.names = S.names || {})[e.target.dataset.namefor] = e.target.value; return; }
+  if (e.target.id === 'mq') { S.mq = e.target.value; $('#mres').innerHTML = mineRows(); return; }
   if (e.target.id !== 'q') return;
   S.q = e.target.value; $('#res').innerHTML = searchRows(); $('#queue').hidden = !!S.q.trim();
 });
@@ -515,10 +604,12 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   let p = pendingCall; if (!p) { try { p = JSON.parse(localStorage.getItem('pendingCall') || 'null'); } catch (_) {} }
   if (p && Date.now() - p.at > 2500 && Date.now() - p.at < 3 * 3600e3) { pendingCall = null; try { localStorage.removeItem('pendingCall'); } catch (_) {} afterCall(p.id); }
+  let w = pendingTouch; if (!w) { try { w = JSON.parse(localStorage.getItem('pendingTouch') || 'null'); } catch (_) {} }
+  if (w && Date.now() - w.at > 2500 && Date.now() - w.at < 3 * 3600e3) { pendingTouch = null; try { localStorage.removeItem('pendingTouch'); } catch (_) {} if (S.loaded) askWhat(w.id); }
   let m = pendingMsg; if (!m) { try { m = JSON.parse(localStorage.getItem('pendingMsg') || 'null'); } catch (_) {} }
   if (m && Date.now() - m.at > 1500 && Date.now() - m.at < 3 * 3600e3) { pendingMsg = null; try { localStorage.removeItem('pendingMsg'); } catch (_) {} askSent(m.id, m.ver); }
 });
-let pendingMsg = null;
+let pendingMsg = null, pendingTouch = null;
 function askSent(id, ver) {
   const l = byId(id); if (!l || !['new', 'called'].includes(l.stage) || l.last_msg_at) return;
   const t = $('#toast'); clearTimeout(toastT);
@@ -574,7 +665,7 @@ let booted = false;
 // never call supabase inside the auth callback directly (it locks) – defer with setTimeout
 sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && !booted) { booted = true; setTimeout(() => boot(session), 0); } if (ev === 'SIGNED_OUT') { booted = false; S.me = null; } });
 sb.auth.getSession().then(({ data }) => { if (!booted) { booted = !!data.session; setTimeout(() => boot(data.session), 0); } });
-const VERSION = 41;
+const VERSION = 42;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
   let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });

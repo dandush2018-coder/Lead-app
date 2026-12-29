@@ -147,3 +147,7 @@ h2{font-size:19px}
 
 .iglink{display:inline-flex;align-items:center;gap:6px;margin-top:10px;font-size:15px;font-weight:500;color:var(--acc);text-decoration:none;padding:6px 12px;border:1px solid var(--line2);border-radius:999px}
 .iglink svg{width:16px;height:16px}
+
+.tabs button[hidden]{display:none}.tabs button{position:relative}
+.tabs .dot{position:absolute;top:-4px;right:12px;min-width:19px;height:19px;border-radius:10px;background:var(--acc);color:#0e0e10;font-style:normal;font-size:12px;font-weight:600;display:grid;place-items:center;padding:0 5px}.tabs .dot[hidden]{display:none}
+input[type=datetime-local]{width:100%;min-height:54px;border-radius:15px;border:1px solid var(--line2);background:var(--card);color:var(--ink);padding:0 16px;font:inherit;font-size:17px;color-scheme:dark;-webkit-appearance:none;appearance:none}
