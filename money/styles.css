@@ -67,3 +67,9 @@ label.f{display:block;font-size:13px;font-weight:600;color:var(--mute);margin:14
 .step{display:flex;align-items:center;gap:12px;padding:16px 0 0}.step .n{flex:1;font-size:20px}.step .s{font-size:13px;color:var(--mute)}
 .step button{width:52px;height:52px;border-radius:26px;border:1px solid var(--line2);background:var(--card);font-size:26px;line-height:1}.step .cnt{font-size:28px;font-weight:600;min-width:34px;text-align:center}
 .view{padding-bottom:calc(170px + var(--safe-b))}
+
+.warn{width:100%;text-align:start;border:1px solid var(--acc);background:var(--card);border-radius:16px;padding:12px 14px;display:block}
+.warn b,.warn span{display:block}.warn span{font-size:14px;color:var(--soft)}
+.warn.over{border-color:var(--bad)}.warn.over b{color:var(--bad)}
+.caprow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.caprow .inp{width:130px;margin:0;text-align:center}
