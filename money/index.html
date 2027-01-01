@@ -13,22 +13,22 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
 <div id="app">
   <main id="view" class="view"></main>
   <button id="fab" class="fab" hidden aria-label="הוספה">+</button>
   <nav id="tabs" class="tabs" hidden>
-    <button data-tab="home"><b>🏠</b><span>החודש</span></button>
-    <button data-tab="list"><b>📋</b><span>תנועות</span></button>
-    <button data-tab="goals"><b>🎯</b><span>יעדים</span></button>
-    <button data-tab="subs"><b>🔁</b><span>קבועים</span></button>
+    <button data-tab="home"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/> <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>החודש</span></button>
+    <button data-tab="list"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h.01"/> <path d="M3 12h.01"/> <path d="M3 19h.01"/> <path d="M8 5h13"/> <path d="M8 12h13"/> <path d="M8 19h13"/></svg><span>תנועות</span></button>
+    <button data-tab="goals"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/> <circle cx="12" cy="12" r="6"/> <circle cx="12" cy="12" r="2"/></svg><span>יעדים</span></button>
+    <button data-tab="subs"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m17 2 4 4-4 4"/> <path d="M3 11v-1a4 4 0 0 1 4-4h14"/> <path d="m7 22-4-4 4-4"/> <path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg><span>קבועים</span></button>
   </nav>
   <div id="sheet" class="sheet-wrap" hidden></div>
   <div id="toast" class="toast" hidden></div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

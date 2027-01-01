@@ -92,3 +92,27 @@ select.inp{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.
 .ppl{padding:6px 16px}.pr{display:grid;grid-template-columns:1.2fr 1fr 1fr;align-items:center;width:100%;border:0;background:none;padding:13px 0;text-align:start;font-size:17px;border-bottom:1px solid var(--line)}
 .pr b{font-weight:600}.pr.h{font-size:14px;color:var(--mute);padding:8px 0}.pr.t{border-bottom:0;font-weight:600}
 .tag{font-style:normal;font-weight:600;font-size:13px;border-radius:8px;padding:2px 8px;margin-inline-end:7px;color:#0e0e10}.tag.a1{background:var(--acc)}.tag.a2{background:#8ecbff}
+
+/* v7: clean look. Text sizes: 28 title, 17 text, 14 small, plus one big number */
+.ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.gap{display:inline-block;width:14px}
+body{font-variant-numeric:tabular-nums}
+h1{font-size:28px}h2,.cat,.tx .t,.tx .a,.side,.todo,.caprow label,.caprow .inp,.btn,.chip,.inp,.pr,.toast,.soon,.step .n{font-size:17px}
+.sub,.lbl,label.f,.hint,.day,.tx .s,.cat .s,.mnav button,.warn span,.ev,.lnk,.tabs button,.tag,.pr.h,.todo i,.step .s{font-size:14px}
+.big{font-size:44px}.tot{font-size:28px}.step .cnt{font-size:28px}
+.cat .e,.tx .e{width:24px;font-size:0;color:var(--mute);display:grid;place-items:center}
+.card{border:0}.ppl,.tight{background:transparent;padding-left:0;padding-right:0;border-radius:0}
+.tx{background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;margin:0;padding:13px 0}
+.cat{padding:12px 0}.tag{background:none!important;color:var(--soft);padding:0;margin-inline-end:10px;font-weight:500}
+.soon{display:flex;justify-content:space-between;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:12px 0}.soon b{font-weight:600}
+.chip{display:inline-flex;align-items:center;gap:7px;border-radius:12px;padding:9px 12px}.chip .ic{width:17px;height:17px}
+.seg{border:0}.seg button{border-radius:10px}.mnav button{border-radius:10px}.toast{border-radius:14px}.btn{border-radius:14px}.warn{border-radius:14px}
+.fab{box-shadow:none;border-radius:20px}.tabs button svg{width:23px;height:23px}
+.tabs{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--bg)}
+.sheet{scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+.sk{height:58px;border-radius:14px;background:var(--card);margin-top:14px}
+@media (hover:hover){.tx:hover,.cat:hover,.side:hover,.pr:hover{background:#151517}}
+/* the + sits inside the tab bar, so it never covers an amount */
+.tabs{grid-template-columns:repeat(5,1fr)}.tabs button:nth-child(3){grid-column:4}.tabs button:nth-child(4){grid-column:5}
+.fab{left:50%;margin-left:-27px;width:54px;height:54px;border-radius:17px;font-size:32px;bottom:calc(9px + var(--safe-b));z-index:11}
+.toast{bottom:calc(92px + var(--safe-b))}.view{padding-bottom:calc(110px + var(--safe-b))}

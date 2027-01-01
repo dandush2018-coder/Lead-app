@@ -151,3 +151,24 @@ h2{font-size:19px}
 .tabs button[hidden]{display:none}.tabs button{position:relative}
 .tabs .dot{position:absolute;top:-4px;right:12px;min-width:19px;height:19px;border-radius:10px;background:var(--acc);color:#0e0e10;font-style:normal;font-size:12px;font-weight:600;display:grid;place-items:center;padding:0 5px}.tabs .dot[hidden]{display:none}
 input[type=datetime-local]{width:100%;min-height:54px;border-radius:15px;border:1px solid var(--line2);background:var(--card);color:var(--ink);padding:0 16px;font:inherit;font-size:17px;color-scheme:dark;-webkit-appearance:none;appearance:none}
+
+/* v43: clean look. Text sizes: 28 title, 17 text, 14 small */
+body{font-variant-numeric:tabular-nums}
+h1,.sh-title,.count b,.tile b{font-size:28px}
+html,body,h2,.lt,.btn,.btn.lg,.pname,.lr-main b,.search,input[type=text],input[type=email],input[type=password],input[type=tel],input[type=number],textarea,input[type=datetime-local],.toast{font-size:17px}
+.sub,.ls,.ln,.hint,.status,.iglink,.seg button,.tile span,.sh-label,.kv,.count span,.tile b small,.lr-main span,.lr-side,.field label,.tabs button,.toast.ask button,.empty{font-size:14px}
+.n{color:var(--mute);font-weight:400}
+.card{border:0}.list{gap:0}
+.card.lead{background:transparent;border-radius:0;padding:18px 0;border-bottom:1px solid var(--line)}
+.leadrow{background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:14px 0}
+.leadrow::after{content:"";width:8px;height:8px;border-left:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg);flex:none;margin-inline-start:4px}
+.status{background:none;padding:0;margin-top:4px;color:var(--soft);display:block}
+.iglink{border:0;padding:6px 0;margin-top:4px;border-radius:0}
+.tile{border:0;border-radius:16px}.btn,.btn.lg{border-radius:14px;height:52px}.seg{border:0}.toast{border-radius:14px}
+/* one main button: only the first lead is filled */
+.list>.card.lead:not(:first-child) .btn.primary{background:transparent;border:1px solid var(--acc);color:var(--acc)}
+.tabs{backdrop-filter:none;background:var(--bg)}
+.seg.wide button{padding:0 4px}
+.sheet{scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+.sk{height:84px;border-radius:14px;background:var(--card);margin-top:16px}
+.seg.wide button{flex:1 1 auto;padding:0 5px;white-space:nowrap}
