@@ -1,5 +1,5 @@
 /* הכסף שלי – כל אחד רואה רק את הכסף שלו (RLS לפי המשתמש) */
-const VERSION = 5;
+const VERSION = 6;
 const SUPA_URL = 'https://wkomnfjhznzsnldynuzd.supabase.co';
 const SUPA_KEY = 'sb_publishable_58D5ltNJwxqJXBv5_e7IyA_QvSwe6z6';
 const sb = supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'money-auth' } });
@@ -19,10 +19,16 @@ const BIZCAT = ['tools','haircut','agency','yakir'];
 const BILLS = ['rent','arnona','electric','gas','net','vaad','phone','ins','loan','subs','gym','edu'];
 const EVERY = [[1,'כל חודש'],[2,'כל חודשיים'],[12,'פעם בשנה']];
 const mine = () => S.cats.map(c => [c.id, c.icon, c.name, c.hidden]);
-const catOf = (kind, k) => (kind === 'in' ? IN : [...OUT, ...mine()]).find(c => c[0] === k) || ['other', kind === 'in' ? '💰' : '📦', k || 'אחר'];
+const catOf = (kind, k) => (kind === 'in' ? IN : [...OUT, ...mine(), ...S.peerCats.map(c => [c.id, c.icon, c.name])]).find(c => c[0] === k) || ['other', kind === 'in' ? '💰' : '📦', k || 'אחר'];
 const MONTHS = ['ינואר','פברואר','מרץ','אפריל','מאי','יוני','יולי','אוגוסט','ספטמבר','אוקטובר','נובמבר','דצמבר'];
 
-const S = { tab: 'home', user: null, month: null, tx: [], subs: [], goal: null, add: null, caps: [], cats: [], owe: 0, hc: null };
+const S = { tab: 'home', user: null, month: null, tx: [], subs: [], goal: null, add: null, caps: [], cats: [], owe: 0, hc: null, all: [], members: [], peerCats: [], who: 'all' };
+/* כסף משותף: רק אחרי ששני הצדדים אישרו */
+const shared = () => S.members.length > 1 && S.members.every(m => m.active);
+const invited = () => S.members.find(m => m.user_id === S.user.id && !m.active);
+const nameOf = id => S.members.find(m => m.user_id === id)?.name || '';
+const whoOf = t => shared() && t.who && nameOf(t.who) ? t.who : t.user_id;
+const people = () => [...S.members].sort((a, b) => a.created_at.localeCompare(b.created_at));
 /* דברים של העסק מופיעים רק למי שיש לו עסק */
 const isBiz = () => !!S.goal?.haircuts || S.tx.some(t => t.biz) || S.subs.some(x => x.biz);
 const hasOwe = () => !!S.goal?.owe_to || S.owe > 0;
@@ -49,15 +55,16 @@ async function loadMonth() {
   const from = S.month + '-01', to = shiftMonth(S.month, 1) + '-01';
   const { data, error } = await sb.from('money_tx').select('*').gte('day', from).lt('day', to).order('day', { ascending: false }).order('created_at', { ascending: false });
   if (error) return toast('בעיה בטעינה');
-  S.tx = data || [];
+  S.all = data || []; S.tx = S.all.filter(t => whoOf(t) === S.user.id);
 }
 async function loadAll() {
-  const [a, b, c, , e] = await Promise.all([sb.from('money_subs').select('*').order('amount', { ascending: false }), sb.from('money_goal').select('*').maybeSingle(), sb.from('money_caps').select('*'), loadOwe(), sb.from('money_cats').select('*').order('created_at')]);
-  S.subs = a.data || []; S.goal = b.data || null; S.caps = c.data || []; S.cats = e.data || [];
+  const [a, b, c, , e, m] = await Promise.all([sb.from('money_subs').select('*').order('amount', { ascending: false }), sb.from('money_goal').select('*').maybeSingle(), sb.from('money_caps').select('*'), loadOwe(), sb.from('money_cats').select('*').order('created_at'), sb.from('money_members').select('*')]);
+  S.subs = a.data || []; S.goal = b.data || null; S.caps = c.data || []; S.cats = (e.data || []).filter(x => x.user_id === S.user.id); S.peerCats = (e.data || []).filter(x => x.user_id !== S.user.id);
+  if (!m.error) S.members = m.data || [];
   await loadMonth();
 }
 async function loadOwe() {
-  const [o, r] = await Promise.all([sb.from('money_tx').select('amount').eq('owe', true), sb.from('money_repay').select('amount')]);
+  const [o, r] = await Promise.all([sb.from('money_tx').select('amount').eq('user_id', S.user.id).eq('owe', true), sb.from('money_repay').select('amount')]);
   const t = x => (x.data || []).reduce((n, i) => n + +i.amount, 0);
   S.owe = Math.round((t(o) - t(r)) * 100) / 100;
 }
@@ -111,8 +118,10 @@ function vHome() {
   return `
   <div class="between"><div><div class="lbl">${isNow ? 'החודש' : 'חודש קודם'}</div><h1>${monthName(S.month)}</h1></div>
     <div class="mnav"><button data-m="-1">חודש קודם</button>${isNow ? '' : '<button data-m="1">הבא</button>'}</div></div>
+  ${inviteCard()}${whoBar()}
   ${warn.map(x => { const c = catOf('out', x.k); return `<button class="warn ${x.lvl} mt" data-cap="${x.k}"><b>${x.lvl === 'over' ? '⚠️' : '🔔'} ${esc(c[2])}</b><span>${capText(x)}</span></button>`; }).join('')}
-  ${isNow ? setupCard() : ''}
+  ${shared() && S.who !== S.user.id ? sharedBody(isNow) : ownBody()}`;
+  function ownBody() { return `${isNow ? setupCard() : ''}
   <div class="card mt2">
     ${inc ? `<div class="lbl">${left >= 0 ? 'נשאר לך' : 'הוצאת יותר ממה שנכנס'}</div>
     <div class="big ${left < 0 ? 'bad' : ''}"><bdi dir="ltr">${left < 0 ? '−' : ''}${ils(left)}</bdi></div>
@@ -137,7 +146,45 @@ function vHome() {
   ${target ? '' : '<button class="side" data-goal><span>💰 להגדיר יעד חיסכון</span><b>‹</b></button>'}
   <button class="side" data-applepay><span>📱 רישום קניות אוטומטי (Apple Pay)</span><b>‹</b></button>
   ${S.pushOn ? '' : '<button class="side" data-pushon><span>🔔 להפעיל התראות לטלפון</span><b>‹</b></button>'}
-  <p class="hint mt2" style="text-align:center">מחובר: ${esc(S.user.email)} · <button data-logout class="lnk">יציאה</button></p>`;
+  <p class="hint mt2" style="text-align:center">מחובר: ${esc(S.user.email)} · <button data-logout class="lnk">יציאה</button></p>`; }
+}
+/* ---------- ביחד ---------- */
+const whoBar = () => !shared() ? '' : `<div class="seg s3 mt2"><button class="${S.who === 'all' ? 'on' : ''}" data-who="all">ביחד</button>${people().map(m => `<button class="${S.who === m.user_id ? 'on' : ''}" data-who="${m.user_id}">${esc(m.name)}</button>`).join('')}</div>`;
+function inviteCard() {
+  if (!invited()) return ''; const o = S.members.find(m => m.user_id !== S.user.id); if (!o) return '';
+  const n = esc(o.name);
+  return `<div class="card mt2" style="border-color:var(--acc)"><h2>👋 ${n} רוצה לחבר את הכסף שלכם</h2>
+    <p class="hint mt">אם מאשרים, ${n} יראה כל הוצאה והכנסה שלך, גם מה שכבר נרשם, ואפשר לראות גם את שלו.</p><p class="hint mt">היעדים נשארים פרטיים. אפשר להתנתק בכל רגע.</p>
+    <button class="btn primary mt2" data-house="1">אני מסכימה, לחבר</button><button class="btn mt" data-house="0">לא עכשיו</button></div>`;
+}
+const pick = () => S.all.filter(t => S.who === 'all' || whoOf(t) === S.who);
+const tot = (list, kind) => list.filter(t => t.kind === kind).reduce((n, t) => n + +t.amount, 0);
+function sharedBody(isNow) {
+  const all = S.who === 'all', list = pick(), inc = tot(list, 'in'), out = tot(list, 'out'), left = inc - out, me = S.user.id;
+  const cat = {}; list.filter(t => t.kind === 'out').forEach(t => { const c = cat[t.category] = cat[t.category] || { v: 0, by: {} }; c.v += +t.amount; c.by[whoOf(t)] = (c.by[whoOf(t)] || 0) + +t.amount; });
+  const rows = Object.entries(cat).sort((a, b) => b[1].v - a[1].v), max = rows[0]?.[1].v || 1;
+  return `<div class="card mt2">${inc ? `<div class="lbl">${left >= 0 ? (all ? 'נשאר ביחד' : 'נשאר') : 'יצא יותר ממה שנכנס'}</div><div class="big ${left < 0 ? 'bad' : ''}"><bdi dir="ltr">${left < 0 ? '−' : ''}${ils(left)}</bdi></div><div class="hint mt">נכנס <b class="g">${ils(inc)}</b> · יצא <b>${ils(out)}</b></div>` : `<div class="lbl">${all ? 'יצא ביחד' : 'יצא'}</div><div class="big">${ils(out)}</div>`}</div>
+  ${all ? `<div class="card mt ppl"><div class="pr h"><span></span><span>יצא</span><span>נכנס</span></div>${people().map(m => { const l = S.all.filter(t => whoOf(t) === m.user_id); return `<button class="pr" data-who="${m.user_id}"><span>${esc(m.name)}</span><b>${ils(tot(l, 'out'))}</b><b class="g">${ils(tot(l, 'in'))}</b></button>`; }).join('')}<div class="pr t"><span>סה״כ</span><b>${ils(out)}</b><b class="g">${ils(inc)}</b></div></div>` : ''}
+  ${all && S.goal?.haircuts && isNow ? '<button class="btn primary mt" data-hc>💈 כמה תספורות היו היום?</button>' : ''}
+  <h2 class="mt2">על מה הלך הכסף</h2>
+  ${rows.length ? `<div class="card mt">${rows.map(([k, c]) => { const x = catOf('out', k); return `<button class="cat" data-catv="${k}"><span class="e">${x[1]}</span><div class="n">${esc(x[2])}<div class="b"><i style="width:${c.v / max * 100}%"></i></div>${all ? `<div class="s">${people().filter(m => c.by[m.user_id]).map(m => `${esc(m.name)} ${ils(c.by[m.user_id])}`).join(' · ')}</div>` : ''}</div><span class="a">${ils(c.v)}</span></button>`; }).join('')}</div>` : '<div class="empty">עוד אין הוצאות בחודש הזה.</div>'}
+  <button class="btn mt" data-tab="list">לכל התנועות</button>
+  ${all ? `<button class="side mt2" data-who="${me}"><span>⚙️ היעדים וההגדרות שלי</span><b>‹</b></button><p class="hint mt2" style="text-align:center"><button class="lnk" data-house="0">לנתק את החיבור ביניכם</button></p>` : ''}`;
+}
+function openCatView(k) {
+  const c = catOf('out', k), list = pick().filter(t => t.kind === 'out' && t.category === k);
+  sheet(`<div class="between"><h2>${c[1]} ${esc(c[2])}</h2><b class="tot">${ils(tot(list, 'out'))}</b></div><div class="mt2">${list.map(txRow).join('')}</div>`);
+}
+const tag = t => shared() ? `<em class="tag ${whoOf(t) === people()[0].user_id ? 'a1' : 'a2'}">${esc(nameOf(whoOf(t)))}</em>` : '';
+function openTx(t) {
+  if (!t) return; if (t.user_id === S.user.id) return openAdd(t);
+  const c = catOf(t.kind, t.category);
+  sheet(`<h2>${c[1]} ${esc(t.note || c[2])}</h2><div class="big mt">${ils(t.amount)}</div><p class="hint mt">${esc(nameOf(whoOf(t)))} · ${esc(c[2])} · ${dayLabel(t.day)}</p><p class="hint">אפשר לשנות את זה רק מהטלפון של ${esc(nameOf(t.user_id))}.</p><button class="btn primary mt2" data-close>סגירה</button>`);
+}
+async function houseAnswer(yes) {
+  if (!yes && !confirm(invited() ? 'לא לחבר?' : 'לנתק? כל אחד יחזור לראות רק את הכסף שלו.')) return;
+  const { error } = await sb.rpc('money_house_answer', { p_yes: yes }); if (error) return toast('לא הצליח, כדאי לנסות שוב');
+  S.who = 'all'; await loadAll(); render(); scrollTo(0, 0); toast(yes ? 'מחוברים ✓' : 'בסדר, לא מחובר');
 }
 
 /* ---------- יעדים ---------- */
@@ -147,7 +194,7 @@ function goalsTop() {
   return `<div class="between"><span class="lbl">סה״כ לחודש</span><b class="tot">${ils(tot)}</b></div>${inc && tot ? `<div class="hint">${l >= 0 ? `נכנס ${ils(inc)}, אז יישאר <b class="g">${ils(l)}</b>` : `נכנס ${ils(inc)}. היעדים גבוהים מזה ב-<b class="r">${ils(l)}</b>`}</div>` : ''}`;
 }
 function vGoals() {
-  return `<h1>יעדים</h1><p class="sub">כמה להוציא בחודש על כל דבר. ממלאים רק מה שרלוונטי, זה נשמר לבד.</p>
+  return `<h1>יעדים</h1><p class="sub">כמה להוציא בחודש על כל דבר. ממלאים רק מה שרלוונטי, זה נשמר לבד.${shared() ? ' היעדים כאן הם רק שלך, ונמדדים מול ההוצאות שלך.' : ''}</p>
   <div class="card sticky mt" id="gtop">${goalsTop()}</div>
   ${groups().map(([t, list]) => `<div class="between gh"><h2>${t}</h2><span class="lbl" data-gsum="${esc(t)}">${gsum(list)}</span></div><div class="card tight">${list.map(c => { const cap = S.caps.find(x => x.category === c[0]), fx = fixedOn(c[0]); return `<div class="caprow"><label for="g_${c[0]}">${c[1]} ${esc(c[2])}</label>${BILLS.includes(c[0]) || (cap?.every || 1) > 1 ? everySel(c[0], cap?.every || 1) : ''}<input id="g_${c[0]}" class="inp" data-capin="${c[0]}" inputmode="decimal" autocomplete="off" placeholder="${fx ? ils(fx) : '₪'}" value="${cap ? (+cap.amount).toLocaleString('en-US') : ''}"></div>`; }).join('')}</div>`).join('')}
   <button class="btn mt2" data-newcat>+ קטגוריה משלי</button>
@@ -175,11 +222,13 @@ function storeCap(k) {
 }
 async function goalSave(k) { goalTyped(k); const i = $(`#g_${k}`), v = num(i.value); i.value = v ? v.toLocaleString('en-US') : ''; if (await storeCap(k)) toast('נשמר ✓'); }
 
+function txRow(t) {
+  const c = catOf(t.kind, t.category);
+  return `<button class="tx" data-tx="${t.id}"><span class="e">${c[1]}</span><div class="n"><div class="t">${esc(t.note || c[2])}</div><div class="s">${tag(t)}${esc(c[2])}${t.source === 'card' || (t.pay === 'card' && t.source !== 'applepay') ? ' · אשראי' : t.pay === 'bit' ? ' · ביט' : ['sub', 'applepay'].includes(t.source) ? ' · נרשם לבד' : ''}${t.biz ? ' · 💼 עסק' : ''}${t.owe && t.user_id === S.user.id ? ' · להחזיר' : ''}</div></div><span class="a ${t.kind === 'in' ? 'in' : ''}"><bdi dir="ltr">${t.kind === 'in' ? '+' : '−'}${ils(t.amount)}</bdi></span></button>`;
+}
 function vList() {
-  if (!S.tx.length) return `<h1>תנועות</h1><p class="sub">${monthName(S.month)}</p><div class="empty">אין עדיין תנועות.<br>לוחצים על + כדי להוסיף.</div>`;
-  const days = {}; S.tx.forEach(t => (days[t.day] = days[t.day] || []).push(t));
-  return `<h1>תנועות</h1><p class="sub">${monthName(S.month)} · ${S.tx.length} תנועות</p>` + Object.entries(days).map(([d, list]) =>
-    `<div class="day">${dayLabel(d)}</div>` + list.map(t => { const c = catOf(t.kind, t.category); return `<button class="tx" data-tx="${t.id}"><span class="e">${c[1]}</span><div class="n"><div class="t">${esc(t.note || c[2])}</div><div class="s">${esc(c[2])}${t.source === 'card' || (t.pay === 'card' && t.source !== 'applepay') ? ' · אשראי' : t.pay === 'bit' ? ' · ביט' : ['sub', 'applepay'].includes(t.source) ? ' · נרשם לבד' : ''}${t.biz ? ' · 💼 עסק' : ''}${t.owe ? ' · להחזיר' : ''}</div></div><span class="a ${t.kind === 'in' ? 'in' : ''}"><bdi dir="ltr">${t.kind === 'in' ? '+' : '−'}${ils(t.amount)}</bdi></span></button>`; }).join('')).join('');
+  const list = shared() ? pick() : S.tx, days = {}; list.forEach(t => (days[t.day] = days[t.day] || []).push(t));
+  return `<h1>תנועות</h1><p class="sub">${monthName(S.month)}${list.length ? ` · ${list.length} תנועות` : ''}</p>${whoBar()}` + (Object.entries(days).map(([d, l]) => `<div class="day">${dayLabel(d)}</div>` + l.map(txRow).join('')).join('') || '<div class="empty">אין עדיין תנועות.<br>לוחצים על + כדי להוסיף.</div>');
 }
 
 const QUICK = ['rent','arnona','electric','ins','net','phone','vaad','gas'];
@@ -215,7 +264,7 @@ function sheet(html) {
 function closeSheet() { if ($('#sheet').hidden) return; closedAt = Date.now(); $('#sheet').hidden = true; $('#sheet').innerHTML = ''; Object.assign(document.body.style, { position: '', top: '', left: '', right: '' }); scrollTo(0, lockY); }
 
 function openAdd(t) {
-  S.add = t ? { id: t.id, kind: t.kind, amount: t.amount, category: t.category, note: t.note || '', day: t.day, biz: t.biz, owe: t.owe, pay: t.pay } : { kind: 'out', amount: '', category: '', note: '', day: today(), biz: false, owe: false, pay: null };
+  S.add = t ? { id: t.id, kind: t.kind, amount: t.amount, category: t.category, note: t.note || '', day: t.day, biz: t.biz, owe: t.owe, pay: t.pay, who: whoOf(t) } : { kind: 'out', amount: '', category: '', note: '', day: today(), biz: false, owe: false, pay: null, who: S.user.id };
   drawAdd();
   if (!t) setTimeout(() => $('#amt')?.focus(), 250);
 }
@@ -235,6 +284,7 @@ function drawAdd() {
   <div class="chips">${q.map(k => { const c = catOf(a.kind, k); return `<button class="chip ${a.category === k ? 'on' : ''}" data-cat="${k}">${c[1]} ${esc(c[2])}</button>`; }).join('')}</div>
   ${a.kind === 'out' ? `<select id="allcats" class="inp mt" aria-label="כל הקטגוריות">${catOptions('', 'עוד קטגוריות…')}</select>` : ''}
   <div class="chips mt">${isBiz() ? `<button class="chip ${a.biz ? 'on' : ''}" data-flag="biz">💼 של העסק</button>` : ''}${a.kind === 'out' && hasOwe() ? `<button class="chip ${a.owe ? 'on' : ''}" data-flag="owe">↩️ ${S.goal?.owe_to ? `להחזיר ל${esc(S.goal.owe_to)}` : 'צריך להחזיר'}</button>` : ''}</div>
+  ${shared() ? `<label class="f">של מי?</label><div class="chips">${people().map(m => `<button class="chip ${a.who === m.user_id ? 'on' : ''}" data-pwho="${m.user_id}">${esc(m.name)}</button>`).join('')}</div>` : ''}
   <label class="f">הערה (לא חובה)</label><input id="note" class="inp" placeholder="${a.kind === 'in' ? 'למשל: משכורת ינואר' : 'למשל: קניות לשבת'}" value="${esc(a.note)}">
   <label class="f">תאריך</label><input id="day" class="inp" type="date" value="${a.day}">
   <button class="btn primary mt2" data-save>${a.id ? 'שמירה' : 'הוספה'}</button>
@@ -246,12 +296,12 @@ async function saveAdd() {
   readAdd(); const a = S.add, amount = +a.amount;
   if (!amount || amount <= 0) return toast('כמה כסף?');
   if (!a.category) return toast('על מה? בוחרים קטגוריה');
-  const row = { kind: a.kind, amount, category: a.category, note: a.note || null, day: a.day, biz: !!a.biz, owe: a.kind === 'out' && !!a.owe, pay: a.pay || null };
+  const row = { kind: a.kind, amount, category: a.category, note: a.note || null, day: a.day, biz: !!a.biz, owe: a.kind === 'out' && !!a.owe, pay: a.pay || null, ...(shared() ? { who: a.who && a.who !== S.user.id ? a.who : null } : {}) };
   const { error } = a.id ? await sb.from('money_tx').update(row).eq('id', a.id) : await sb.from('money_tx').insert(row);
   if (error) return toast('לא נשמר, כדאי לנסות שוב');
   closeSheet(); toast(a.id ? 'עודכן ✓' : a.kind === 'in' ? 'נכנס ✓' : 'נרשם ✓');
   S.month = a.day.slice(0, 7); await Promise.all([loadMonth(), loadOwe()]); render();
-  if (a.kind === 'out' && !a.id && S.month === curMonth()) capAlert(a.category);
+  if (a.kind === 'out' && !a.id && S.month === curMonth() && (!a.who || a.who === S.user.id)) capAlert(a.category);
 }
 /* מקפיץ התראה כשמתקרבים ליעד, ובכל הוצאה אחרי שעברו אותו */
 function capAlert(k) {
@@ -413,7 +463,8 @@ async function openPay() {
   <p class="hint">מחברים פעם אחת באפליקציית "קיצורים" באייפון, ומשם כל תשלום ב-Apple Pay נרשם פה לבד.</p>
   <div class="soon mt">${last ? `✅ עובד · קנייה אחרונה: ${last}` : '⏳ עוד לא הגיעה קנייה'}</div>
   <button class="btn primary mt2" data-copypay>העתקת הקישור האישי</button>
-  <p class="hint mt">הקישור הזה רק שלך. לא לשלוח אותו לאף אחד.</p>`);
+  <p class="hint mt">הקישור הזה רק שלך. לא לשלוח אותו לאף אחד.</p>
+  <p class="hint mt2">נרשם: תשלום בהצמדת הטלפון הזה. לא נרשם: קניות באינטרנט, והצמדה של הכרטיס עצמו. אותן מוסיפים ב-+.</p>`);
 }
 async function copyPay(b) {
   try { await navigator.clipboard.writeText(S.payUrl); b.textContent = 'הועתק ✓'; }
@@ -429,6 +480,10 @@ document.addEventListener('click', async e => {
   if (d.m) { S.month = shiftMonth(S.month, +d.m); await loadMonth(); render(); return; }
   if (b.id === 'fab') return openAdd();
   if (d.kind) { readAdd(); S.add.kind = d.kind; S.add.category = ''; S.add.biz = false; S.add.owe = false; return drawAdd(); }
+  if (d.who) { S.who = d.who; render(); scrollTo(0, 0); return; }
+  if (d.pwho) { readAdd(); S.add.who = d.pwho; return drawAdd(); }
+  if (d.catv) return openCatView(d.catv);
+  if (d.house) return houseAnswer(d.house === '1');
   if (d.cat) { readAdd(); S.add.category = d.cat; if (BIZCAT.includes(d.cat)) S.add.biz = true; return drawAdd(); }
   if (d.flag) { readAdd(); S.add[d.flag] = !S.add[d.flag]; return drawAdd(); }
   if (d.toggle !== undefined) return b.classList.toggle('on');
@@ -451,7 +506,7 @@ document.addEventListener('click', async e => {
   const sk = Object.keys(saves).find(k => d[k] !== undefined);
   if (sk) { if (b.disabled) return; b.disabled = true; try { await saves[sk](); } finally { b.disabled = false; } return; }
   if (d.del !== undefined) { if (!confirm('למחוק את התנועה?')) return; await sb.from('money_tx').delete().eq('id', S.add.id); closeSheet(); await Promise.all([loadMonth(), loadOwe()]); render(); return toast('נמחק'); }
-  if (d.tx) return openAdd(S.tx.find(t => t.id === d.tx));
+  if (d.tx) return openTx(S.all.find(t => t.id === d.tx));
   if (d.goal !== undefined) return openGoal();
   if (d.addsub !== undefined) return openSub();
   if (d.sub) return openSub(S.subs.find(s => s.id === d.sub));
