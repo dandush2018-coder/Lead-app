@@ -1,5 +1,5 @@
 /* הכסף שלי – כל אחד רואה רק את הכסף שלו (RLS לפי המשתמש) */
-const VERSION = 7;
+const VERSION = 8;
 const SUPA_URL = 'https://wkomnfjhznzsnldynuzd.supabase.co';
 const SUPA_KEY = 'sb_publishable_58D5ltNJwxqJXBv5_e7IyA_QvSwe6z6';
 const sb = supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'money-auth' } });
@@ -144,7 +144,7 @@ function vHome() {
       <div class="hint mt">${left >= target ? 'עמדת ביעד החודש' : `חסר עוד ${ils(target - Math.max(0, left))} כדי לעמוד ביעד`}</div></button>` : ''}
   <h2 class="mt2">על מה הלך הכסף</h2>
   ${cats.length ? `<div class="card mt">${cats.map(([k, v]) => { const c = catOf('out', k), cap = capOf(k), over = cap && v > cap; return `<button class="cat" data-cap="${k}"><span class="e">${ic(c[1])}</span><div class="n">${esc(c[2])}<div class="b ${cap ? (over ? 'over' : 'capd') : ''}"><i style="width:${cap ? Math.min(100, v / cap * 100) : v / max * 100}%"></i></div>${cap ? `<div class="s">${over ? `עברת ב-${ils(v - cap)}` : v === cap ? `בדיוק ביעד` : `נשאר ${ils(cap - v)} מתוך ${ils(cap)}`}</div>` : ''}</div><span class="a">${ils(v)}</span></button>`; }).join('')}</div>
-  <p class="hint mt">לחיצה על שורה מראה את הפירוט שלה.${isNow && idle ? ` יש עוד ${idle === 1 ? 'יעד אחד' : idle + ' יעדים'} שלא יצא עליהם כסף החודש.` : ''}</p>`
+  `
     : `<div class="empty">עוד אין הוצאות בחודש הזה.<br>לוחצים על + כדי להוסיף.</div>`}
   ${hasOwe() ? `<button class="side mt2" data-owe><span>${S.goal?.owe_to ? `להחזיר ל${esc(S.goal.owe_to)}` : 'כסף שצריך להחזיר'}</span><b>${ils(Math.max(0, S.owe))}</b></button>` : '<div class="mt2"></div>'}
   ${target ? '' : '<button class="side" data-goal><span>יעד חיסכון</span><b>‹</b></button>'}
@@ -198,12 +198,11 @@ function goalsTop() {
   return `<div class="between"><span class="lbl">סה״כ לחודש</span><b class="tot">${ils(tot)}</b></div>${inc && tot ? `<div class="hint">${l >= 0 ? `נכנס ${ils(inc)}, אז יישאר <b class="g">${ils(l)}</b>` : `נכנס ${ils(inc)}. היעדים גבוהים מזה ב-<b class="r">${ils(l)}</b>`}</div>` : ''}`;
 }
 function vGoals() {
-  return `<h1>יעדים</h1><p class="sub">כמה להוציא בחודש על כל דבר. ממלאים רק מה שרלוונטי, זה נשמר לבד.${shared() ? ' היעדים כאן הם רק שלך, ונמדדים מול ההוצאות שלך.' : ''}</p>
+  return `<h1>יעדים</h1><p class="sub">כמה להוציא בחודש על כל דבר. נשמר לבד.${shared() ? ' רק שלך.' : ''}</p>
   <div class="card sticky mt" id="gtop">${goalsTop()}</div>
   ${groups().map(([t, list]) => `<div class="between gh"><h2>${t}</h2><span class="lbl" data-gsum="${esc(t)}">${gsum(list)}</span></div><div class="card tight">${list.map(c => { const cap = S.caps.find(x => x.category === c[0]), fx = fixedOn(c[0]); return `<div class="caprow"><label for="g_${c[0]}">${esc(c[2])}</label>${BILLS.includes(c[0]) || (cap?.every || 1) > 1 ? everySel(c[0], cap?.every || 1) : ''}<input id="g_${c[0]}" class="inp" data-capin="${c[0]}" inputmode="decimal" autocomplete="off" placeholder="${fx ? ils(fx) : '₪'}" value="${cap ? (+cap.amount).toLocaleString('en-US') : ''}"></div>`; }).join('')}</div>`).join('')}
   <button class="btn mt2" data-newcat>+ קטגוריה משלי</button>
-  <p class="hint mt">חשבון שמגיע פעם בחודשיים? בוחרים "כל חודשיים" ורושמים את כל הסכום. הסה״כ כבר מחלק אותו לחודש.</p>
-  <p class="hint mt">כשמגיעים ל-80% מיעד, וכשעוברים אותו, מקבלים התראה. בחשבונות קבועים מתריעים רק אם עברו את הסכום.</p>`;
+  <p class="hint mt">חשבון שמגיע פעם בחודשיים: בוחרים "כל חודשיים" ורושמים את כל הסכום.</p>`;
 }
 const gsum = list => { const n = list.reduce((a, c) => a + planOf(c[0]), 0); return n ? ils(n) : ''; };
 /* מעדכן את הסכומים תוך כדי הקלדה, בלי לצייר מחדש את העמוד */
@@ -369,7 +368,7 @@ function drawSub() {
   <label class="f">באיזה יום בחודש?</label><input id="sd" class="inp" inputmode="numeric" placeholder="1" value="${esc(s.day_of_month ?? '')}">
   ${isBiz() ? `<div class="chips mt2"><button class="chip ${s.biz ? 'on' : ''}" id="sbiz" data-toggle>של העסק</button></div>` : ''}
   <button class="btn primary mt2" data-savesub>${s.kind === 'in' ? 'שמירת ההכנסה' : 'שמירת התשלום'}</button>
-  ${s.id ? '<p class="hint mt">השינוי חל מהפעם הבאה. מה שכבר נרשם משנים ב"תנועות".</p><button class="btn danger mt" data-delsub>מחיקה</button>' : ''}`);
+  ${s.id ? '<p class="hint mt">שינוי או מחיקה חלים מהפעם הבאה. מה שכבר נרשם נשאר.</p><button class="btn danger mt" data-delsub>מחיקה</button>' : ''}`);
 }
 function readSub() { const s = S.sub; s.category = $('#sc').value; s.name = $('#sn').value.trim(); s.amount = num($('#sa').value) || ''; s.every = +$('#se').value; s.anchor = s.every === 1 ? null : $('#sm').value + '-01'; const d = parseInt($('#sd').value, 10); s.day_of_month = d >= 1 && d <= 31 ? d : null; if ($('#sbiz')) s.biz = $('#sbiz').classList.contains('on'); }
 async function saveSub() {
@@ -433,11 +432,18 @@ async function saveCat() {
   if (error) return toast('לא נשמר. לבדוק שיש אינטרנט ולנסות שוב');
   closeSheet(); await loadAll(); render();
 }
+/* מחיקה בשתי לחיצות באותו כפתור, בלי חלון בתוך חלון */
+function sure(b) {
+  if (b.dataset.sure) return true;
+  const was = b.textContent; b.dataset.sure = 1; b.textContent = 'ללחוץ שוב כדי למחוק'; b.classList.add('on');
+  setTimeout(() => { delete b.dataset.sure; b.textContent = was; b.classList.remove('on'); }, 4000);
+  return false;
+}
 async function delCat() {
   if (S.subs.some(x => x.category === S.cat.id)) return toast('יש בה תשלום קבוע. קודם משנים אותו');
-  if (!confirm('למחוק את הקטגוריה? מה שכבר נרשם בה יישאר.')) return;
+  if (!sure($('[data-delcat]'))) return;
   const { error } = await sb.from('money_cats').update({ hidden: true }).eq('id', S.cat.id);
-  if (error) return toast('לא נמחק, כדאי לנסות שוב');
+  if (error) return toast('לא נמחק. לבדוק שיש אינטרנט ולנסות שוב');
   await sb.from('money_caps').delete().eq('category', S.cat.id); closeSheet(); await loadAll(); render();
 }
 /* החזר */
@@ -509,12 +515,12 @@ document.addEventListener('click', async e => {
   const saves = { savehc: saveHc, savecap: saveCap, savecat: saveCat, delcat: delCat, saverepay: saveRepay, save: saveAdd, savegoal: saveGoal, savesub: saveSub };
   const sk = Object.keys(saves).find(k => d[k] !== undefined);
   if (sk) { if (b.disabled) return; b.disabled = true; try { await saves[sk](); } finally { b.disabled = false; } return; }
-  if (d.del !== undefined) { if (!confirm('למחוק את התנועה?')) return; await sb.from('money_tx').delete().eq('id', S.add.id); closeSheet(); await Promise.all([loadMonth(), loadOwe()]); render(); return; }
+  if (d.del !== undefined) { if (!sure(b)) return; const { error } = await sb.from('money_tx').delete().eq('id', S.add.id); if (error) return toast('לא נמחק. לבדוק שיש אינטרנט ולנסות שוב'); closeSheet(); await Promise.all([loadMonth(), loadOwe()]); render(); return; }
   if (d.tx) return openTx(S.all.find(t => t.id === d.tx));
   if (d.goal !== undefined) return openGoal();
   if (d.addsub !== undefined) return openSub();
   if (d.sub) return openSub(S.subs.find(s => s.id === d.sub));
-  if (d.delsub !== undefined) { if (!confirm('למחוק? מה שכבר נרשם יישאר.')) return; await sb.from('money_subs').delete().eq('id', S.sub.id); closeSheet(); await loadAll(); render(); return; }
+  if (d.delsub !== undefined) { if (!sure(b)) return; const { error } = await sb.from('money_subs').delete().eq('id', S.sub.id); if (error) return toast('לא נמחק. לבדוק שיש אינטרנט ולנסות שוב'); closeSheet(); await loadAll(); render(); return; }
   if (d.logout !== undefined) { await dropPush(); await sb.auth.signOut(); location.reload(); }
 });
 document.addEventListener('input', e => { if (e.target.dataset?.capin) goalTyped(e.target.dataset.capin); });

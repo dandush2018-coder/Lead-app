@@ -116,3 +116,4 @@ h1{font-size:28px}h2,.cat,.tx .t,.tx .a,.side,.todo,.caprow label,.caprow .inp,.
 .tabs{grid-template-columns:repeat(5,1fr)}.tabs button:nth-child(3){grid-column:4}.tabs button:nth-child(4){grid-column:5}
 .fab{left:50%;margin-left:-27px;width:54px;height:54px;border-radius:17px;font-size:32px;bottom:calc(9px + var(--safe-b));z-index:11}
 .toast{bottom:calc(92px + var(--safe-b))}.view{padding-bottom:calc(110px + var(--safe-b))}
+.btn.danger.on{background:var(--bad);border-color:var(--bad);color:#0e0e10}
